@@ -30,7 +30,8 @@ const SERVICE_BWCTRL: u16 = 0x0021;
 // const SERVICE_GWEMAIL_MAIL: u16 = 0x0025;
 // const SERVICE_SERVICE_CONTROL: u16 = 0x0026;
 // const SERVICE_DISTANT_CHAT: u16 = 0x0027;
-// const SERVICE_GXS_TUNNEL: u16 = 0x0028;
+/// RS_SERVICE_TYPE_GXS_TUNNEL: p3GxsTunnelService (its data goes through turtle tunnels)
+const SERVICE_GXS_TUNNEL: u16 = 0x0028;
 // const SERVICE_BANLIST: u16 = 0x0101;
 const SERVICE_STATUS: u16 = 0x0102;
 // const SERVICE_FRIEND_SERVER: u16 = 0x0103;
@@ -65,6 +66,7 @@ pub enum ServiceType {
     GRouter = SERVICE_GROUTER,
     FileTransfer = SERVICE_FILE_TRANSFER,
     FileDatabase = SERVICE_FILE_DATABASE,
+    GxsTunnel = SERVICE_GXS_TUNNEL,
     Rtt = SERVICE_RTT,
     ServiceInfo = SERVICE_SERVICE_INFO,
     Status = SERVICE_STATUS,
@@ -96,6 +98,7 @@ impl From<&u16> for ServiceType {
             SERVICE_GROUTER => GRouter,
             SERVICE_FILE_TRANSFER => FileTransfer,
             SERVICE_FILE_DATABASE => FileDatabase,
+            SERVICE_GXS_TUNNEL => GxsTunnel,
             SERVICE_RTT => Rtt,
             SERVICE_SERVICE_INFO => ServiceInfo,
             SERVICE_STATUS => Status,
@@ -142,6 +145,7 @@ impl From<ServiceType> for u16 {
             GRouter => SERVICE_GROUTER,
             FileTransfer => SERVICE_FILE_TRANSFER,
             FileDatabase => SERVICE_FILE_DATABASE,
+            GxsTunnel => SERVICE_GXS_TUNNEL,
             Rtt => SERVICE_RTT,
             ServiceInfo => SERVICE_SERVICE_INFO,
             Status => SERVICE_STATUS,

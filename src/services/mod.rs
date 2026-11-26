@@ -195,6 +195,8 @@ impl Services {
 
         // Global router (distant mail; the router itself runs in the turtle task)
         create_service!(CORE: services, dc, core_tx, GRouter, grouter::GRouterService);
+        // GXS tunnels: run in the turtle service, listed so friends see the service
+        create_service!(CORE: services, dc, core_tx, GxsTunnel, gxs_tunnel::GxsTunnelService);
 
         // BwCtrl
         create_service!(CORE: services, dc, core_tx, BwCtrl, bwctrl::BwCtrl);

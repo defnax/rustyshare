@@ -1241,3 +1241,41 @@ mod tests {
         assert_eq!(ka, kb);
     }
 }
+
+/// p3GxsTunnelService as a service (0x0028, "GxsTunnels"): friends' service lists and
+/// RetroShare's permission matrix show it. Its data travels in turtle tunnels (the
+/// turtle service runs the tunnels), so nothing arrives here.
+pub struct GxsTunnelService {
+    rx: tokio::sync::mpsc::UnboundedReceiver<crate::model::intercom::Intercom>,
+}
+
+impl GxsTunnelService {
+    pub async fn new(
+        _core: &std::sync::Arc<crate::model::DataCore>,
+        _core_tx: tokio::sync::mpsc::UnboundedSender<crate::model::intercom::Intercom>,
+        rx: tokio::sync::mpsc::UnboundedReceiver<crate::model::intercom::Intercom>,
+    ) -> Self {
+        GxsTunnelService { rx }
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::services::Service for GxsTunnelService {
+    fn get_id(&self) -> retroshare_compat::services::ServiceType {
+        retroshare_compat::services::ServiceType::GxsTunnel
+    }
+
+    fn get_service_info(&self) -> retroshare_compat::services::service_info::RsServiceInfo {
+        retroshare_compat::services::service_info::RsServiceInfo::new(self.get_id().into(), "GxsTunnels")
+    }
+
+    fn run(mut self) -> tokio::task::JoinHandle<()> {
+        tokio::spawn(async move {
+            while let Some(msg) = self.rx.recv().await {
+                if let crate::model::intercom::Intercom::Receive(packet) = msg {
+                    log::debug!("[gxs tunnel] ignoring a packet sent outside a tunnel by {}", packet.peer_id);
+                }
+            }
+        })
+    }
+}
