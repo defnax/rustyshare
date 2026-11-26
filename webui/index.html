@@ -590,6 +590,9 @@ body.rowDrag { cursor: row-resize; user-select: none; }
 .ldList { margin-top: 10px; max-height: 260px; overflow: auto; }
 .ldList .chatFile { margin: 4px 0; }
 #linkDialog textarea { width: 100%; font-family: var(--mono, monospace); font-size: 12.5px; resize: vertical; }
+.ipfOpts { display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; } .ipfOpts .chk { display: flex; align-items: center; gap: 8px; } .ipfOpts input[type=checkbox] { width: auto; margin: 0; }
+.ipfAdd { flex-wrap: wrap; } .ipfAdd input { flex: 1 1 160px; } .ipfAdd select { flex: 0 0 auto; width: auto; }
+.ipfReason { font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--code); color: var(--muted); white-space: nowrap; }
 .tsRecent { display: flex; flex-wrap: wrap; gap: 6px; }
 .tsRecent button { border: 1px solid var(--line); background: var(--code); color: var(--text); border-radius: 14px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
 .tsRecent button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
@@ -1064,6 +1067,7 @@ body.rowDrag { cursor: row-resize; user-select: none; }
           <button data-set="node"><span><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7h.01M8 17h.01"/></svg></span>Node</button>
           <button data-set="chat"><span><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4A8 8 0 1 1 20 12z"/></svg></span>Chat</button>
           <button data-set="forums"><span><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>Forums</button>
+          <button data-set="ipfilter"><span><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg></span>IP filter</button>
           <button data-set="services"><span><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></span>Services</button>
           <button data-set="appearance"><span><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17A8.5 8.5 0 0 0 12 3.5z" fill="currentColor"/></svg></span>Appearance</button>
         </div>
@@ -1159,6 +1163,32 @@ body.rowDrag { cursor: row-resize; user-select: none; }
             </div>
             <p class="note">Used for forums without their own setting (the selector under Unsubscribe). RetroShare's default is one month.</p>
             <div class="row"><button class="btn" id="setForumSave">Save</button><span class="msg" id="setForumMsg"></span></div>
+          </div>
+        </div>
+        <div class="setPanel" id="setp-ipfilter">
+          <h2>IP filter</h2>
+          <p class="lead">Refuse connections from and to banned IP addresses, like RetroShare's IP filters.</p>
+          <div class="card">
+            <h3>Settings</h3>
+            <div class="ipfOpts">
+              <label class="chk"><input type="checkbox" id="ipfOn"> Filter IP addresses</label>
+              <label class="chk"><input type="checkbox" id="ipfAuto"> Ban the whole /24 range when <input id="ipfLimit" type="number" min="1" max="255" style="width:64px"> or more of its IPs are banned</label>
+              <label class="chk"><input type="checkbox" id="ipfFriends"> Also use the IPs your friends banned</label>
+            </div>
+            <p class="note" id="ipfFriendInfo"></p>
+          </div>
+          <div class="card">
+            <h3>Banned IPs</h3>
+            <div class="row ipfAdd"><input id="ipfBanIp" placeholder="IP address, e.g. 203.0.113.7"><select id="ipfBanMask"><option value="0">this IP</option><option value="1">its /24 range</option><option value="2">its /16 range</option></select><input id="ipfBanNote" placeholder="Comment (optional)"><button class="btn" id="ipfBanAdd">Ban</button></div>
+            <span class="msg" id="ipfBanMsg"></span>
+            <div id="ipfBanned"><p class="empty">Loading…</p></div>
+          </div>
+          <div class="card">
+            <h3>White list</h3>
+            <p class="note" style="margin-top:0">These addresses are always accepted, even when they are banned somewhere else.</p>
+            <div class="row ipfAdd"><input id="ipfWhiteIp" placeholder="IP address"><select id="ipfWhiteMask"><option value="0">this IP</option><option value="1">its /24 range</option><option value="2">its /16 range</option></select><input id="ipfWhiteNote" placeholder="Comment (optional)"><button class="btn ghost" id="ipfWhiteAdd">Add</button></div>
+            <span class="msg" id="ipfWhiteMsg"></span>
+            <div id="ipfWhite"></div>
           </div>
         </div>
         <div class="setPanel" id="setp-services">
@@ -3461,7 +3491,49 @@ $("setTheme").onchange = () => { const t = $("setTheme").value; applyTheme(t); t
 document.querySelectorAll(".setNav [data-set]").forEach((b) => b.onclick = () => {
   document.querySelectorAll(".setNav [data-set]").forEach((x) => x.classList.toggle("active", x === b));
   document.querySelectorAll(".setPanel").forEach((p) => p.classList.toggle("active", p.id === "setp-" + b.dataset.set));
+  if (b.dataset.set === "ipfilter") loadIpFilter();
 });
+// --- IP filter (p3BanList) ------------------------------------------------------
+const IPF_REASON = { 1: "manual", 2: "DHT", 3: "automatic /24" };
+const IPF_ORIGIN = { 1: "you", 2: "a friend", 3: "friend of friend" };
+const ipfAge = (ts) => { const s = Date.now() / 1000 - ts; return s < 3600 ? Math.max(1, Math.round(s / 60)) + " min" : s < 172800 ? Math.round(s / 3600) + " h" : Math.round(s / 86400) + " days"; };
+async function loadIpFilter() {
+  const r = await api("/rustyshare/banList").catch(() => null);
+  if (!r || !r.retval) { $("ipfBanned").innerHTML = "<p class='empty'>Not available.</p>"; return; }
+  const st = r.settings;
+  $("ipfOn").checked = st.enabled; $("ipfAuto").checked = st.autoRange; $("ipfLimit").value = st.autoRangeLimit; $("ipfFriends").checked = st.fromFriends;
+  document.querySelectorAll("#setp-ipfilter .ipfAdd, #ipfBanned, #ipfWhite").forEach((el) => el.style.opacity = st.enabled ? "" : ".55");
+  $("ipfFriendInfo").textContent = r.friends.length
+    ? "Ban lists from " + r.friends.map((f) => f.name + " (" + f.count + ")").join(", ") + ": " + r.reported + " IPs in total, kept for 24 hours. RetroShare nodes report IPs their DHT caught pretending to be other nodes."
+    : "No friend sent a ban list yet (RetroShare sends one every 10 minutes).";
+  const table = (rows, list) => rows.length ? "<table class='ftTable'><thead><tr><th>IP / range</th><th>Reason</th><th>From</th><th>Since</th><th>Comment</th><th class='num' title='Connections refused because of it'>Refused</th><th></th></tr></thead><tbody>" +
+    rows.map((e) => "<tr><td class='mono'>" + esc(e.range) + "</td><td><span class='ipfReason'>" + esc(IPF_REASON[e.reason] || "reason " + e.reason) + "</span></td><td>" + esc(IPF_ORIGIN[e.level] || "level " + e.level) +
+      "</td><td>" + ipfAge(e.ts) + "</td><td>" + esc(e.comment) + "</td><td class='num'>" + (e.attempts || "") + "</td><td class='act'>" +
+      (e.reason === 1 ? "<button class='iconBtn' title='Remove' data-ipfrm='" + esc(JSON.stringify({ ip: e.ip, masked: e.masked, list })) + "'>✕</button>" : "") + "</td></tr>").join("") + "</tbody></table>"
+    : "<p class='empty'>" + (list === 2 ? "Nothing banned." : "The white list is empty.") + "</p>";
+  $("ipfBanned").innerHTML = table(r.banned, 2);
+  $("ipfWhite").innerHTML = table(r.whitelist, 3);
+  document.querySelectorAll("#setp-ipfilter [data-ipfrm]").forEach((b) => b.onclick = async () => {
+    await api("/rustyshare/banListRemove", JSON.parse(b.dataset.ipfrm)).catch(() => null); loadIpFilter();
+  });
+}
+const ipfSave = async () => {
+  await api("/rustyshare/banListSettings", { enabled: $("ipfOn").checked, autoRange: $("ipfAuto").checked, autoRangeLimit: +$("ipfLimit").value || 2, fromFriends: $("ipfFriends").checked }).catch(() => null);
+  loadIpFilter();
+};
+["ipfOn", "ipfAuto", "ipfLimit", "ipfFriends"].forEach((id) => $(id).onchange = ipfSave);
+async function ipfAdd(kind, list) {
+  const ip = $("ipf" + kind + "Ip").value.trim();
+  const r = await api("/rustyshare/banListAdd", { ip, masked: +$("ipf" + kind + "Mask").value, list, comment: $("ipf" + kind + "Note").value }).catch(() => null);
+  if (!r || !r.retval) return setMsg($("ipf" + kind + "Msg"), (r && r.errorMessage) || "Could not add it", false);
+  setMsg($("ipf" + kind + "Msg"), "", true);
+  $("ipf" + kind + "Ip").value = ""; $("ipf" + kind + "Note").value = "";
+  loadIpFilter();
+}
+$("ipfBanAdd").onclick = () => ipfAdd("Ban", 2);
+$("ipfWhiteAdd").onclick = () => ipfAdd("White", 3);
+["Ban", "White"].forEach((k) => $("ipf" + k + "Ip").onkeydown = (e) => { if (e.key === "Enter") ipfAdd(k, k === "Ban" ? 2 : 3); });
+
 // --- services (rsServiceControl, like RetroShare's permissions page) ----------
 const svcInfo = {
   0x0011: ["Discovery", "Exchange addresses and friend lists with friends"],
@@ -3479,6 +3551,11 @@ const svcInfo = {
   0x0216: ["Boards", "Board sync"],
   0x0217: ["Channels", "Channel sync"],
   0x0219: ["Reputation", "Opinions about identities"],
+  0x0028: ["GXS tunnels", "Encrypted tunnels for distant chat"],
+  0x0230: ["GXS Mails", "Distant mail kept by friends while the recipient is offline"],
+  0x0101: ["Ban list", "Shares banned IP addresses with friends"],
+  0x0017: ["File transfer", "Downloads and uploads"],
+  0x0019: ["File lists", "Friends' shared folders"],
 };
 const svcState = { open: new Set(), perms: {}, provided: {} };
 async function loadServices() {

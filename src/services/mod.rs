@@ -1,5 +1,6 @@
 use std::{collections::hash_map::HashMap, sync::Arc};
 
+pub mod banlist;
 pub mod bwctrl;
 pub mod chat;
 pub mod reputation;
@@ -203,6 +204,9 @@ impl Services {
 
         // BwCtrl
         create_service!(CORE: services, dc, core_tx, BwCtrl, bwctrl::BwCtrl);
+
+        // IP ban lists shared with friends
+        create_service!(CORE: services, dc, core_tx, BanList, banlist::BanListService);
 
         // Chat
         create_service!(CORE: services, dc, core_tx, Chat, chat::Chat);

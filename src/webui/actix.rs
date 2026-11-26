@@ -12,7 +12,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::model::DataCore;
 
-use super::{channels, chats, files, forums, mail, identity, peers, posted, reputation, service_control, settings, status};
+use super::{banlist, channels, chats, files, forums, mail, identity, peers, posted, reputation, service_control, settings, status};
 
 // rsEvents/registerEventsHandler
 struct SSEClient<T>(UnboundedReceiver<T>);
@@ -103,7 +103,12 @@ pub async fn run_actix(data_core: Arc<DataCore>) {
                     .service(settings::rustyshare_set_settings)
                     .service(settings::rustyshare_clear_chat_history)
                     .service(settings::rustyshare_get_net_status)
-                    .service(settings::rustyshare_export_profile),
+                    .service(settings::rustyshare_export_profile)
+                    // IP filter (ban list)
+                    .service(banlist::get_ban_list)
+                    .service(banlist::set_ban_list_settings)
+                    .service(banlist::ban_list_add)
+                    .service(banlist::ban_list_remove),
             )
             // // debug
             // .service(test)

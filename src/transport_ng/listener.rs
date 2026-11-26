@@ -124,6 +124,12 @@ pub async fn run_listener(
                 continue;
             }
         };
+        // IP filter (p3BanList::isAddressAccepted)
+        if !crate::banlist::accepted(&addr) {
+            info!("refused connection from banned address {addr}");
+            drop(socket);
+            continue;
+        }
         let acceptor = acceptor.clone();
         let data_core = data_core.clone();
         let incoming_tx = incoming_tx.clone();

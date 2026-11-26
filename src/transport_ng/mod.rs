@@ -117,6 +117,10 @@ impl Connection {
             ConnectionType::Udp(_) => unimplemented!("UDP support not implemented"),
         };
 
+        // IP filter: banned addresses are not tried (pqissl::Initiate_Connection)
+        if !crate::banlist::accepted(&ip_addr) {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{ip_addr} is banned (IP filter)")));
+        }
         let connector = TlsConnector::from(self.config.clone());
         let stream = TcpStream::connect(&ip_addr).await?;
         connector.connect(self.peer_name.clone(), stream).await

@@ -185,6 +185,8 @@ impl DataCore {
         let contacts = crate::contacts::Contacts::load(peers_cfg.config_dir(), &keys);
         crate::service_control::load(peers_cfg.config_dir(), &keys);
         crate::mail::load(peers_cfg.config_dir(), &keys);
+        // IP filter (black / white list, friends' ban lists)
+        crate::banlist::load(peers_cfg.config_dir());
         // shared folders, downloads (Downloads and Partials in the location folder)
         let config_dir = peers_cfg.config_dir();
         let location_dir = config_dir.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| config_dir.clone());

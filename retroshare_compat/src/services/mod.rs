@@ -32,7 +32,8 @@ const SERVICE_BWCTRL: u16 = 0x0021;
 // const SERVICE_DISTANT_CHAT: u16 = 0x0027;
 /// RS_SERVICE_TYPE_GXS_TUNNEL: p3GxsTunnelService (its data goes through turtle tunnels)
 const SERVICE_GXS_TUNNEL: u16 = 0x0028;
-// const SERVICE_BANLIST: u16 = 0x0101;
+/// RS_SERVICE_TYPE_BANLIST: p3BanList (IP filter lists shared with friends)
+const SERVICE_BANLIST: u16 = 0x0101;
 const SERVICE_STATUS: u16 = 0x0102;
 // const SERVICE_FRIEND_SERVER: u16 = 0x0103;
 
@@ -69,6 +70,7 @@ pub enum ServiceType {
     FileTransfer = SERVICE_FILE_TRANSFER,
     FileDatabase = SERVICE_FILE_DATABASE,
     GxsTunnel = SERVICE_GXS_TUNNEL,
+    BanList = SERVICE_BANLIST,
     Rtt = SERVICE_RTT,
     ServiceInfo = SERVICE_SERVICE_INFO,
     Status = SERVICE_STATUS,
@@ -102,6 +104,7 @@ impl From<&u16> for ServiceType {
             SERVICE_FILE_TRANSFER => FileTransfer,
             SERVICE_FILE_DATABASE => FileDatabase,
             SERVICE_GXS_TUNNEL => GxsTunnel,
+            SERVICE_BANLIST => BanList,
             SERVICE_RTT => Rtt,
             SERVICE_SERVICE_INFO => ServiceInfo,
             SERVICE_STATUS => Status,
@@ -150,6 +153,7 @@ impl From<ServiceType> for u16 {
             FileTransfer => SERVICE_FILE_TRANSFER,
             FileDatabase => SERVICE_FILE_DATABASE,
             GxsTunnel => SERVICE_GXS_TUNNEL,
+            BanList => SERVICE_BANLIST,
             Rtt => SERVICE_RTT,
             ServiceInfo => SERVICE_SERVICE_INFO,
             Status => SERVICE_STATUS,
