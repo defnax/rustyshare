@@ -213,9 +213,9 @@ impl FileTransfer {
         }
     }
 
-    /// the file a friend may get: one of our shared files
+    /// the file a friend may get: one of our shared files or an attached one
     fn source_file(hash: &Hash) -> Option<(PathBuf, u64, String)> {
-        files::files()?.local.friend_file(hash)
+        files::files()?.friend_file(hash)
     }
 
     /// ftDataMultiplex::handleRecvDataRequest() / locked_handleServerRequest() + ftServer::sendData()

@@ -288,6 +288,38 @@ pub struct InfoIn {
     msg: String,
     #[serde(default)]
     destinations: Vec<AddressIn>,
+    /// attached files (RsTlvFileSet)
+    #[serde(default)]
+    files: Vec<FileIn>,
+}
+#[derive(Deserialize)]
+pub struct FileIn {
+    #[serde(default)]
+    fname: String,
+    size: u64,
+    hash: String,
+}
+
+/// RsTlvFileSet (0x1001) of RsTlvFileItems (0x1000: size, hash, name)
+fn file_set(files: &[FileIn]) -> Vec<u8> {
+    let mut items = vec![];
+    for f in files {
+        let Some(hash) = hex::decode(f.hash.trim()).ok().filter(|h| h.len() == 20) else { continue };
+        let mut it = f.size.to_be_bytes().to_vec();
+        it.extend(hash);
+        if !f.fname.is_empty() {
+            it.extend(0x0051u16.to_be_bytes());
+            it.extend(((f.fname.len() + 6) as u32).to_be_bytes());
+            it.extend(f.fname.as_bytes());
+        }
+        items.extend(0x1000u16.to_be_bytes());
+        items.extend(((it.len() + 6) as u32).to_be_bytes());
+        items.extend(it);
+    }
+    let mut out = 0x1001u16.to_be_bytes().to_vec();
+    out.extend(((items.len() + 6) as u32).to_be_bytes());
+    out.extend(items);
+    out
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -302,9 +334,19 @@ fn id16(hex_id: &str) -> Option<[u8; 16]> {
     hex::decode(hex_id.trim()).ok()?.try_into().ok()
 }
 
+/// largest mail text (pictures included): RetroShare items are at most 262143 bytes
+const MAX_MAIL_TEXT: usize = 240 * 1024;
+
 /// p3MsgService::initMIRsMsg()
 fn new_msg(info: &InfoIn) -> std::result::Result<MsgItem, String> {
+    // a mail to a friend is one RsItem, at most 262143 bytes (RsSerialiser::MAX_SERIAL_SIZE)
+    if info.msg.len() > MAX_MAIL_TEXT {
+        return Err("the mail is too big (pictures?): RetroShare takes at most about 240 kB".into());
+    }
     let mut m = MsgItem { send_time: now(), subject: info.title.clone(), message: info.msg.clone(), ..Default::default() };
+    if !info.files.is_empty() {
+        m.attachment = file_set(&info.files);
+    }
     for d in &info.destinations {
         if d.ty == Address::TYPE_GXS {
             let id = id16(&d.addr).ok_or("invalid identity id")?;

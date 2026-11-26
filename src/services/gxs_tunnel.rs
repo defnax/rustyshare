@@ -907,8 +907,8 @@ impl GxsTunnels {
                 if text.is_empty() {
                     return;
                 }
-                if text.len() > 100_000 {
-                    text.truncate(100_000);
+                if text.len() > crate::services::chat::MAX_PRIVATE_MESSAGE {
+                    return warn!("[distant chat] message from {from} too big ({} bytes), dropped", text.len());
                 }
                 let name = self.name_of(&from).await;
                 info!("[distant chat] message from {name} ({from})");
@@ -1116,7 +1116,8 @@ pub(crate) fn take_tlv(data: &[u8]) -> Option<(&[u8], &[u8])> {
     Some((&data[..len], &data[len..]))
 }
 
-fn split_message(text: &str) -> Vec<String> {
+/// p3ChatService::checkSizeAndSendMessage(): parts of at most 15000 bytes
+pub(crate) fn split_message(text: &str) -> Vec<String> {
     let mut parts = vec![];
     let mut rest = text;
     while rest.len() > CHAT_MAX_PART {

@@ -197,6 +197,8 @@ pub struct Chat {
 
     /// joined lobbies and the identity used for each, re-joined after a restart
     auto_join: std::sync::Mutex<std::collections::HashMap<ChatLobbyId, GxsId>>,
+    /// private messages in parts (RS_CHAT_FLAG_PARTIAL_MESSAGE), per friend
+    partial: std::sync::Mutex<std::collections::HashMap<PeerId, String>>,
     lobbies_file: std::path::PathBuf,
 
     timer_lobby_request: Interval,
@@ -208,6 +210,12 @@ pub struct Chat {
 TODOs:
 - banning
 */
+
+/// largest private or distant message we take (they carry pictures); RetroShare has no limit
+pub const MAX_PRIVATE_MESSAGE: usize = 4 * 1024 * 1024;
+
+/// p3ChatService MAX_MESSAGE_SECURITY_SIZE: chat room messages above are dropped by RetroShare
+pub const MAX_LOBBY_MESSAGE: usize = 31000;
 
 impl Chat {
     pub async fn new(
@@ -236,6 +244,7 @@ impl Chat {
             cmd_rx: rx_chat,
 
             auto_join: std::sync::Mutex::new(auto_join),
+            partial: Default::default(),
             lobbies_file,
 
             timer_lobby_request: interval(Duration::from_secs(120)),
@@ -348,7 +357,21 @@ impl Chat {
                     | ChatLobbyFlags::REQUESTS_AVATAR
                     | ChatLobbyFlags::CONTAINS_AVATAR
                     | ChatLobbyFlags::AVATAR_AVAILABLE;
-                let text: String = msg.message.to_owned().into();
+                let mut text: String = msg.message.to_owned().into();
+                // p3ChatService::locked_checkAndRebuildPartialMessage(): big messages
+                // (pictures) come in parts of 15000 bytes
+                if msg.chat_flags.contains(ChatLobbyFlags::PRIVATE) && !msg.chat_flags.intersects(control) {
+                    let mut partial = self.partial.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(before) = partial.remove(&*packet.peer_id) {
+                        text = before + &text;
+                    }
+                    if msg.chat_flags.contains(ChatLobbyFlags::PARTIAL_MESSAGE) {
+                        if text.len() <= MAX_PRIVATE_MESSAGE {
+                            partial.insert(*packet.peer_id, text);
+                        }
+                        return;
+                    }
+                }
                 if msg.chat_flags.contains(ChatLobbyFlags::PRIVATE)
                     && !msg.chat_flags.intersects(control)
                     && !text.is_empty()
@@ -1012,18 +1035,27 @@ impl Chat {
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap()
             .as_secs() as u32;
-        let item = ChatMsgItem {
-            chat_flags: ChatLobbyFlags::PRIVATE,
-            send_time: now,
-            message: msg.into(),
-            recv_time: now,
-        };
-        let payload = to_retroshare_wire(&item);
-        let header = ServiceHeader::new(self.get_id(), CHAT_SUB_TYPE_CHAT_DEFAULT, &payload);
-        let packet = Packet::new(header.into(), payload, Arc::new(peer));
-        self.core_tx
-            .send(Intercom::Send(packet))
-            .expect("failed to send to core");
+        // p3ChatService::checkSizeAndSendMessage(): parts of 15000 bytes
+        let parts = crate::services::gxs_tunnel::split_message(msg);
+        let n = parts.len();
+        for (i, part) in parts.into_iter().enumerate() {
+            let mut chat_flags = ChatLobbyFlags::PRIVATE;
+            if i + 1 < n {
+                chat_flags |= ChatLobbyFlags::PARTIAL_MESSAGE;
+            }
+            let item = ChatMsgItem {
+                chat_flags,
+                send_time: now,
+                message: part.as_str().into(),
+                recv_time: now,
+            };
+            let payload = to_retroshare_wire(&item);
+            let header = ServiceHeader::new(self.get_id(), CHAT_SUB_TYPE_CHAT_DEFAULT, &payload);
+            let packet = Packet::new(header.into(), payload, Arc::new(peer));
+            self.core_tx
+                .send(Intercom::Send(packet))
+                .expect("failed to send to core");
+        }
 
         self.core.record_chat(
             HistoryChat::Private(peer.to_string()),

@@ -503,6 +503,71 @@ pub async fn browse_local(params: web::Json<BrowseIn>) -> Result<impl Responder>
                           "roots": false })))
 }
 
+#[derive(Deserialize)]
+pub struct AttachQuery {
+    name: String,
+}
+
+/// Attaching a file to a chat message or mail: the web UI sends the file's content, it is
+/// kept in the Attachments folder, hashed and put on the extra list, so friends can
+/// download it (like ChatWidget::addExtraFile() + the hashing in RetroShare).
+#[post("/rustyshareAttach")]
+pub async fn attach(query: web::Query<AttachQuery>, mut payload: web::Payload) -> Result<impl Responder> {
+    use futures::StreamExt;
+    use std::io::Write;
+    let fail = |e: String| Ok(web::Json(json!({ "retval": false, "errorMessage": e })));
+    let name = files::sanitize_name(&query.name);
+    let Some(dir) = files::files().map(|f| f.attachments_dir()) else { return fail("file sharing isn't running".into()) };
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return fail(format!("can't create {}: {e}", dir.display()));
+    }
+    let path = files::free_path(&dir, &name);
+    let mut file = match std::fs::File::create(&path) {
+        Ok(f) => f,
+        Err(e) => return fail(format!("can't write {}: {e}", path.display())),
+    };
+    let mut sha = openssl::sha::Sha1::new();
+    let mut size = 0u64;
+    while let Some(chunk) = payload.next().await {
+        let chunk = match chunk {
+            Ok(c) => c,
+            Err(e) => {
+                drop(file);
+                let _ = std::fs::remove_file(&path);
+                return fail(format!("upload broken: {e}"));
+            }
+        };
+        if let Err(e) = file.write_all(&chunk) {
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+            return fail(format!("can't write {}: {e}", path.display()));
+        }
+        sha.update(&chunk);
+        size += chunk.len() as u64;
+    }
+    drop(file);
+    let hash = hash_hex(&sha.finish());
+    let Some(mut f) = files::files() else { return fail("file sharing isn't running".into()) };
+    // the same file attached before: keep the first copy
+    if let Some(e) = f.config.extra.iter().find(|e| e.hash == hash && std::path::Path::new(&e.path).is_file()) {
+        let e = e.clone();
+        if std::path::Path::new(&e.path) != path {
+            let _ = std::fs::remove_file(&path);
+        }
+        return Ok(web::Json(json!({ "retval": true, "name": name, "size": e.size, "hash": e.hash })));
+    }
+    f.config.extra.push(files::ExtraFile {
+        path: path.display().to_string(),
+        name: name.clone(),
+        size,
+        hash: hash.clone(),
+        added: files::now(),
+    });
+    f.save_config();
+    log::info!("[files] attached {} ({size} bytes, {hash})", path.display());
+    Ok(web::Json(json!({ "retval": true, "name": name, "size": size, "hash": hash })))
+}
+
 pub fn get_entry_points() -> actix_web::Scope {
     web::scope("/rsFiles")
         .service(get_shared_directories)
@@ -525,4 +590,5 @@ pub fn get_entry_points() -> actix_web::Scope {
         .service(search)
         .service(download_dir)
         .service(browse_local)
+        .service(attach)
 }

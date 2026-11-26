@@ -131,6 +131,13 @@ pub async fn rs_chats_send_chat(
     let id = params.0.id;
     let msg = params.0.msg;
 
+    // RetroShare drops room messages above MAX_MESSAGE_SECURITY_SIZE; private ones can be big
+    let lobby = matches!(id.ty, retroshare_compat::services::chat::ChatIdType::TypeLobby);
+    let max = if lobby { crate::services::chat::MAX_LOBBY_MESSAGE } else { crate::services::chat::MAX_PRIVATE_MESSAGE };
+    if msg.len() > max {
+        return Ok(web::Json(RetVal { retval: false }));
+    }
+
     // distant chat: through the GXS tunnel (turtle service)
     if matches!(id.ty, retroshare_compat::services::chat::ChatIdType::TypePrivateDistant) {
         let tunnel = (*id.distant_chat_id).0;

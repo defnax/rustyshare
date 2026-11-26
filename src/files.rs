@@ -37,6 +37,8 @@ pub const CHUNK_SIZE: u64 = 1024 * 1024;
 const CONFIG_FILE: &str = "rustyshare_files.json";
 const HASH_CACHE_FILE: &str = "rustyshare_hash_cache.json";
 const DOWNLOADS_FILE: &str = "rustyshare_downloads.json";
+/// where files attached in the web UI are kept
+pub const ATTACHMENTS_DIR: &str = "Attachments";
 
 /// how often the shared folders are checked for changes (RetroShare's default watch period)
 const RESCAN_SECS: u64 = 10 * 60;
@@ -70,9 +72,22 @@ pub struct SharedDir {
     pub flags: u32,
 }
 
+/// A file attached to a chat message or mail (RetroShare's "extra list"): friends may
+/// download it although it is in no shared folder.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ExtraFile {
+    pub path: String,
+    pub name: String,
+    pub size: u64,
+    pub hash: String,
+    pub added: u64,
+}
+
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct Config {
     pub shared: Vec<SharedDir>,
+    #[serde(default)]
+    pub extra: Vec<ExtraFile>,
     pub download_dir: String,
     pub partials_dir: String,
     /// random salt of the folder hashes (kept, so friends' references stay valid)
@@ -653,6 +668,24 @@ impl Files {
             }
             Err(e) => warn!("[files] can't save {DOWNLOADS_FILE}: {e}"),
         }
+    }
+
+    /// a file friends may download: shared with them, or attached to a message
+    pub fn friend_file(&self, hash: &Hash) -> Option<(PathBuf, u64, String)> {
+        if let Some(f) = self.local.friend_file(hash) {
+            return Some(f);
+        }
+        let h = hash_hex(hash);
+        self.config
+            .extra
+            .iter()
+            .find(|e| e.hash == h && Path::new(&e.path).is_file())
+            .map(|e| (PathBuf::from(&e.path), e.size, e.name.clone()))
+    }
+
+    /// the folder for attached files (in the location folder)
+    pub fn attachments_dir(&self) -> PathBuf {
+        self.config_dir.parent().unwrap_or(&self.config_dir).join(ATTACHMENTS_DIR)
     }
 
     pub fn remote_tree(&mut self, peer: &str) -> &mut RemoteTree {

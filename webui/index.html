@@ -593,6 +593,37 @@ button.link { border: 0; background: none; color: var(--accent); font: inherit; 
 .shName { width: 100%; padding: 4px 7px; font: inherit; font-size: 13px; }
 .ftState { font-size: 12.5px; color: var(--muted); }
 .ftState.bad { color: var(--bad); } .ftState.ok { color: var(--ok); }
+/* message composer: emoji, pictures, files */
+.composeRow { align-items: center; }
+.composeTools { display: flex; gap: 2px; flex: none; }
+.composeTools .iconBtn { width: 32px; height: 34px; font-size: 17px; }
+.composeTools .iconBtn:disabled { opacity: .45; cursor: default; }
+.mailTools { margin-bottom: -4px; }
+.mailTools .composeTools .iconBtn { width: auto; padding: 0 10px; font-size: 13.5px; color: var(--text); display: inline-flex; align-items: center; gap: 6px; }
+.mailTools .composeTools .iconBtn span { font-size: 13px; color: var(--muted); }
+.attachStrip { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.attachStrip:empty { display: none; }
+.attItem { position: relative; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--code); padding: 4px 28px 4px 4px; font-size: 12.5px; max-width: 260px; }
+.attItem img { height: 56px; max-width: 120px; border-radius: 5px; display: block; object-fit: cover; }
+.attItem .attFile { padding: 4px 4px 4px 6px; min-width: 0; }
+.attItem .attFile b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.attItem .attFile small { color: var(--muted); }
+.attItem button { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; }
+.attItem button:hover { background: var(--line); color: var(--text); }
+.attItem.busy { opacity: .6; }
+.chatFile { display: inline-flex; align-items: center; gap: 8px; margin: 4px 0; padding: 5px 6px 5px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 13px; max-width: 100%; }
+.chatFile .nm { min-width: 0; overflow-wrap: anywhere; }
+.chatFile small { color: var(--muted); white-space: nowrap; }
+.chatFile .btn { padding: 3px 10px; font-size: 12.5px; }
+.chatFile .ftState { white-space: nowrap; }
+#emojiPop { position: fixed; z-index: 60; width: 316px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.18); padding: 6px; }
+.emCats { display: flex; gap: 2px; border-bottom: 1px solid var(--line); padding-bottom: 4px; margin-bottom: 4px; }
+.emCats button { flex: 1; border: 0; background: none; font-size: 17px; padding: 4px 0; border-radius: 6px; cursor: pointer; }
+.emCats button.on { background: var(--accent-soft); }
+.emGrid { display: grid; grid-template-columns: repeat(8, 1fr); max-height: 230px; overflow-y: auto; }
+.emGrid button { border: 0; background: none; font-size: 21px; line-height: 1; padding: 5px 0; border-radius: 6px; cursor: pointer; }
+.emGrid button:hover { background: var(--code); }
+.emGrid .emLabel { grid-column: 1 / -1; font-size: 11.5px; color: var(--muted); padding: 4px 4px 2px; }
 /* status bar, like RetroShare's */
 :root { --sb: 29px; }
 #statusBar { position: fixed; left: 0; right: 0; bottom: 0; height: var(--sb); box-sizing: border-box; z-index: 30; display: flex; align-items: center; gap: 0;
@@ -613,6 +644,9 @@ button.link { border: 0; background: none; color: var(--accent); font: inherit; 
 </style>
 </head>
 <body>
+<div id="emojiPop" hidden><div class="emCats" id="emCats"></div><div class="emGrid" id="emGrid"></div></div>
+<input type="file" id="imgPicker" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" multiple hidden>
+<input type="file" id="filePicker" multiple hidden>
 <footer id="statusBar">
   <button class="sbItem" id="sbFriends" title="Friend nodes online / all friend nodes"><span class="sbIcon">👥</span><span class="sbLabel">Friends:</span><b id="sbFriendsN">–</b></button>
   <span class="sbItem" id="sbNat" title="checking…"><span class="sbLabel">NAT:</span><span class="dot" id="sbNatDot"></span><span id="sbNatText"></span></span>
@@ -699,7 +733,8 @@ button.link { border: 0; background: none; color: var(--accent); font: inherit; 
           <div class="pmHead"><h3 id="pmTitle">Select a friend</h3><span id="pmActions"></span></div>
           <div class="pmState" id="pmState"></div>
           <div id="pmMessages"></div>
-          <div class="row"><input id="pmInput" placeholder="Write a message…" disabled><button class="btn" id="pmSend" disabled>Send</button></div>
+          <div class="attachStrip" id="pmAttach"></div>
+          <div class="row composeRow"><div class="composeTools"><button class="iconBtn" data-emoji="pmInput" title="Emoji">😊</button><button class="iconBtn" data-pickimg="pm" title="Send a picture">🖼</button><button class="iconBtn" data-pickfile="pm" title="Attach a file">📎</button></div><input id="pmInput" placeholder="Write a message…" disabled><button class="btn" id="pmSend" disabled>Send</button></div>
         </div>
       </div>
     </section>
@@ -739,7 +774,8 @@ button.link { border: 0; background: none; color: var(--accent); font: inherit; 
           <div class="roomBody">
           <div class="roomMain">
           <div id="messages"></div>
-          <div class="row"><input id="chatInput" placeholder="Write a message…" disabled><button class="btn" id="sendBtn" disabled>Send</button></div>
+          <div class="attachStrip" id="chatAttach"></div>
+          <div class="row composeRow"><div class="composeTools"><button class="iconBtn" data-emoji="chatInput" title="Emoji">😊</button><button class="iconBtn" data-pickimg="chat" title="Send a picture">🖼</button><button class="iconBtn" data-pickfile="chat" title="Attach a file">📎</button></div><input id="chatInput" placeholder="Write a message…" disabled><button class="btn" id="sendBtn" disabled>Send</button></div>
           </div>
           <div class="members" id="members"></div>
           </div>
@@ -784,7 +820,9 @@ button.link { border: 0; background: none; color: var(--accent); font: inherit; 
         <div class="mailAddr"><label>Cc</label><div class="chips" id="mailCc"></div></div>
         <div class="mailAddr"><label>Bcc</label><div class="chips" id="mailBcc"></div></div>
         <div class="row" style="margin-top:8px"><input id="mailSubject" placeholder="Subject" maxlength="300"></div>
+        <div class="row mailTools"><div class="composeTools"><button class="iconBtn" data-emoji="mailBody" title="Emoji">😊 <span>Emoji</span></button><button class="iconBtn" data-pickimg="mail" title="Put a picture in the mail">🖼 <span>Picture</span></button><button class="iconBtn" data-pickfile="mail" title="Attach a file">📎 <span>Attach file</span></button></div></div>
         <div class="row"><textarea id="mailBody" rows="12" placeholder="Write your mail"></textarea></div>
+        <div class="attachStrip" id="mailAttach"></div>
         <p class="note">Mail to friends waits in the outbox until the friend is online. Mail to identities (distant mail) is encrypted for the identity and travels through friends and tunnels, from one of your identities; it stays in the outbox until the receiver confirms it.</p>
         <div class="row"><span class="msg" id="mailMsg"></span></div>
         <div class="row dlgButtons"><button class="btn ghost" id="mailCancel">Cancel</button><button class="btn ghost" id="mailDraft">Save draft</button><button class="btn" id="mailSend">Send</button></div>
@@ -1156,7 +1194,7 @@ async function loadHistory() {
   for (const c of (r && r.chats) || []) {
     const list = (c.messages || []).map((m) => ({
       from: m.incoming ? (c.room_id ? m.from : shortName(m.from)) || String(c.peer_id || m.author || "?").slice(0, 8) : "me",
-      me: !m.incoming, id: m.author || "", text: plain(m.text), imgs: chatImgs(m.text), time: fmtTime(m.time), ts: m.time || 0 }));
+      me: !m.incoming, id: m.author || "", text: msgText(m.text), imgs: chatImgs(m.text), files: chatFiles(m.text), src: c.peer_id || "", time: fmtTime(m.time), ts: m.time || 0 }));
     if (c.room_id) state.messages[c.room_id] = list;
     else if (c.peer_id) state.pm[c.peer_id] = list;
     else if (c.distant_id) state.pm["dc:" + c.distant_id] = list;
@@ -1797,8 +1835,8 @@ async function showMail(id) {
       : outbox ? "<button class='btn danger' data-mact='delete'>Don't send</button>" : "<button class='btn danger' data-mact='trash'>Move to trash</button>") +
     "</div>" +
     "<div class='mailBodyText'>" + renderPostBody(m.msg || "") + "</div>" +
-    ((m.files || []).length ? "<div class='chFiles'>" + m.files.map((x) => "<div><span>📄 " + esc(x.fname || x.hash) + "</span><span class='note'>" + fmtSize(x.size) + "</span></div>").join("") +
-      "<div class='note'>Downloading needs file sharing, which rustyshare doesn't have yet.</div></div>" : "");
+    ((m.files || []).length ? "<div class='chFiles'>" + m.files.map((x) => "<div><span>📄 " + esc(x.fname || x.hash) + "</span><span class='note'>" + fmtSize(x.size) +
+      " " + fileDownloadBtn({ name: x.fname || x.hash, size: x.size, hash: x.hash }, m.from && m.from._type === 1 ? m.from._addr_string : "") + "</span></div>").join("") + "</div>" : "");
   document.querySelectorAll("[data-mact]").forEach((b) => {
     const act = b.dataset.mact;
     if (act === "tag") {
@@ -1925,6 +1963,9 @@ async function openMailCompose(mode, m) {
     if (m.from && m.from._type === 2) mailCompose.from = m.from._addr_string;
     for (const d of m.destinations || []) (d._mode === 2 ? mailCompose.cc : d._mode === 3 ? mailCompose.bcc : mailCompose.to).push(destKey(d));
     subject = m.title || ""; body = htmlToText(m.msg);
+    // pictures and files of the draft go back to the attachments
+    attach.mail.imgs = chatImgs(m.msg);
+    attach.mail.files = (m.files || []).map((f) => ({ name: f.fname, size: f.size, hash: f.hash }));
   } else if (m) {
     const quote = "\n\n-----Original Message-----\nFrom: " + addrName(m.from) + "\nSent: " + (m.ts ? new Date(m.ts * 1000).toLocaleString() : "") +
       "\nSubject: " + (m.title || "") + "\n\n" + htmlToText(m.msg);
@@ -1946,6 +1987,7 @@ async function openMailCompose(mode, m) {
   }
   $("mailDlgTitle").textContent = mode === "forward" ? "Forward" : mode === "reply" || mode === "replyall" ? "Reply" : mode === "edit" ? "Edit draft" : "New mail";
   $("mailSubject").value = subject; $("mailBody").value = body;
+  if (mode !== "edit") clearAttach("mail"); else renderAttach("mail");
   setMsg($("mailMsg"), "", true);
   renderMailChips();
   $("mailDialog").showModal();
@@ -1955,7 +1997,9 @@ async function openMailCompose(mode, m) {
 function mailInfo() {
   const dests = [...mailCompose.to.map((id) => [id, 1]), ...mailCompose.cc.map((id) => [id, 2]), ...mailCompose.bcc.map((id) => [id, 3])]
     .map(([id, mode]) => isGxsDest(id) ? { _type: 2, _mode: mode, _addr_string: id.slice(2) } : { _type: 1, _mode: mode, _addr_string: id });
-  const info = { title: $("mailSubject").value.trim(), msg: textToHtml($("mailBody").value), destinations: dests };
+  const att = attach.mail;
+  const info = { title: $("mailSubject").value.trim(), msg: textToHtml($("mailBody").value) + att.imgs.map((src) => "<br><img src=\"" + src + "\">").join(""),
+    destinations: dests, files: att.files.filter((f) => !f.busy).map((f) => ({ fname: f.name, size: f.size, hash: f.hash })) };
   if (mailCompose.from) info.from = { _type: 2, _mode: 1, _addr_string: mailCompose.from };
   return info;
 }
@@ -1985,7 +2029,9 @@ $("mailDraft").onclick = async () => {
   $("mailDialog").close(); await loadMailCount(); if (mailState.box === 3) loadMailList();
 };
 $("mailSend").onclick = async () => {
+  if (attach.mail.files.some((f) => f.busy)) return setMsg($("mailMsg"), "Wait until the attached files are added", false);
   const info = mailInfo();
+  if (info.msg.length > MAX_MAIL_MSG) return setMsg($("mailMsg"), "The mail is too big (" + Math.round(info.msg.length / 1024) + " kB): RetroShare takes about 240 kB, use fewer or smaller pictures", false);
   if (!info.destinations.length) return setMsg($("mailMsg"), "Add at least one friend or identity", false);
   if (info.destinations.some((d) => d._type === 2) && !info.from) return setMsg($("mailMsg"), "Choose one of your identities as sender (From) for mail to identities", false);
   if (!info.title) return setMsg($("mailMsg"), "Enter a subject", false);
@@ -3079,7 +3125,7 @@ function renderMessages() {
     rows.push("<div class='irc" + (m.me ? " mine" : "") + (hit ? " hit" : "") + "'><time>" +
       esc(d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })) +
       "</time><b class='nick' style='--h:" + nickHue(key) + "' title='" + esc(m.id || "") + "'>" + esc(nick) +
-      ":</b><span class='ircText'>" + esc(m.text) + chatImgHtml(m) + "</span></div>");
+      ":</b><span class='ircText'>" + esc(m.text) + chatImgHtml(m) + chatFileHtml(m) + "</span></div>");
   }
   $("messages").innerHTML = rows.length ? rows.join("") : "<p class='empty'>No messages yet.</p>";
   $("messages").scrollTop = $("messages").scrollHeight;
@@ -3136,12 +3182,16 @@ async function openJoinDialog(id, l) {
 }
 async function sendChat() {
   const text = $("chatInput").value.trim();
-  if (!text || !state.current) return;
-  const body = '{"id":{"type":3,"lobby_id":' + state.current + '},"msg":' + JSON.stringify(text) + '}';
+  const att = attach.chat;
+  if ((!text && !att.imgs.length && !att.files.length) || !state.current) return;
+  if (att.files.some((f) => f.busy)) return;
+  const msg = composeMsg(text, att);
+  if (msg.length > MAX_LOBBY_MSG) { alert("This message is too big for a chat room (" + Math.round(msg.length / 1024) + " kB, RetroShare takes " + Math.floor(MAX_LOBBY_MSG / 1000) + " kB): use a smaller picture."); return; }
+  const body = '{"id":{"type":3,"lobby_id":' + state.current + '},"msg":' + JSON.stringify(msg) + '}';
   const r = await api("/rsChats/sendChat", body).catch(() => ({ retval: false }));
   if (r.retval) {
-    (state.messages[state.current] ||= []).push({ from: "me", me: true, text, time: new Date().toLocaleTimeString(), ts: Date.now() / 1000 });
-    $("chatInput").value = ""; renderMessages();
+    (state.messages[state.current] ||= []).push({ from: "me", me: true, text, imgs: att.imgs.slice(), files: att.files.slice(), time: new Date().toLocaleTimeString(), ts: Date.now() / 1000 });
+    $("chatInput").value = ""; clearAttach("chat"); renderMessages();
   }
 }
 $("sendBtn").onclick = sendChat;
@@ -3204,7 +3254,7 @@ async function openPmTab() {
 function renderPm() {
   const list = state.pm[state.pmCurrent] || [];
   $("pmMessages").innerHTML = list.length ? list.map((m) => "<div class='m" + (m.me ? " me" : "") + (m.sys ? " sys" : "") + "'><b>" + esc(m.from) +
-    "</b>" + esc(m.text) + chatImgHtml(m) + "<time>" + esc(m.time) + "</time></div>").join("") : "<p class='empty'>No messages yet.</p>";
+    "</b>" + esc(m.text) + chatImgHtml(m) + chatFileHtml(m) + "<time>" + esc(m.time) + "</time></div>").join("") : "<p class='empty'>No messages yet.</p>";
   $("pmMessages").scrollTop = $("pmMessages").scrollHeight;
 }
 function renderPmHead() {
@@ -3246,13 +3296,15 @@ function openPm(id) {
 }
 async function sendPm() {
   const text = $("pmInput").value.trim();
-  if (!text || !state.pmCurrent) return;
+  const att = attach.pm;
+  if ((!text && !att.imgs.length && !att.files.length) || !state.pmCurrent) return;
+  if (att.files.some((f) => f.busy)) return;
   const id = state.pmCurrent;
   const dest = isDc(id) ? { type: 2, distant_chat_id: id.slice(3) } : { type: 1, peer_id: id };
-  const r = await api("/rsChats/sendChat", { id: dest, msg: text }).catch(() => ({ retval: false }));
+  const r = await api("/rsChats/sendChat", { id: dest, msg: composeMsg(text, att) }).catch(() => ({ retval: false }));
   if (r.retval) {
-    (state.pm[id] ||= []).push({ from: "me", me: true, text, time: new Date().toLocaleTimeString(), ts: Date.now() / 1000 });
-    $("pmInput").value = ""; renderPm(); renderPmList();
+    (state.pm[id] ||= []).push({ from: "me", me: true, text, imgs: att.imgs.slice(), files: att.files.slice(), time: new Date().toLocaleTimeString(), ts: Date.now() / 1000 });
+    $("pmInput").value = ""; clearAttach("pm"); renderPm(); renderPmList();
     if (isDc(id)) loadDistantChats();
   }
 }
@@ -3263,7 +3315,7 @@ function receivePm(m) {
   const peer = dc ? "dc:" + String(m.chat_id.distant_chat_id) : String(m.chat_id.peer_id);
   const sys = dc && m.peer_alternate_nickname === "rustyshare";
   (state.pm[peer] ||= []).push({ from: dc ? (sys ? "rustyshare" : shortName(m.peer_alternate_nickname) || dcName(peer)) : shortName(m.peer_alternate_nickname) || friendName(peer),
-    text: plain(m.msg), imgs: chatImgs(m.msg), sys, time: fmtTime(m.sendTime), ts: m.sendTime || Date.now() / 1000 });
+    text: msgText(m.msg), imgs: chatImgs(m.msg), files: chatFiles(m.msg), src: dc ? "" : peer, sys, time: fmtTime(m.sendTime), ts: m.sendTime || Date.now() / 1000 });
   if (dc && !dcInfo(peer)) loadDistantChats();
   const visible = $("pm").classList.contains("active") && state.pmCurrent === peer;
   if (visible) { renderPm(); renderPmList(); } else { state.unread[peer] = (state.unread[peer] || 0) + 1; updateBadge(); renderPmList(); }
@@ -3301,7 +3353,7 @@ function handleEvent(ev) {
     const m = e.mChatMessage, lobby = m.chat_id && m.chat_id.lobby_id ? xstr(m.chat_id.lobby_id) : null;
     if (lobby) {
       (state.messages[lobby] ||= []).push({ from: m.peer_alternate_nickname || String(m.lobby_peer_gxs_id || "?").slice(0, 8),
-        id: String(m.lobby_peer_gxs_id || ""), text: plain(m.msg), imgs: chatImgs(m.msg), time: fmtTime(m.sendTime), ts: m.sendTime || Date.now() / 1000 });
+        id: String(m.lobby_peer_gxs_id || ""), text: msgText(m.msg), imgs: chatImgs(m.msg), files: chatFiles(m.msg), time: fmtTime(m.sendTime), ts: m.sendTime || Date.now() / 1000 });
       if (lobby === state.current) renderMessages();
     }
   }
@@ -3626,6 +3678,225 @@ async function loadRoomInvites() {
 }
 loadRoomInvites();
 setInterval(loadRoomInvites, 15000);
+
+// --- composing: emoji, pictures, files -----------------------------------------------------
+// RetroShare's limits: room messages above 31000 bytes are dropped (p3ChatService), a mail to
+// a friend is one item of at most 262143 bytes; pictures are scaled to 640x480 pixels like
+// RsHtml::makeEmbeddedImage()
+const MAX_LOBBY_MSG = 30800, MAX_MAIL_MSG = 240 * 1024, MAX_PM_PICTURE = 400 * 1024, MAX_PIXELS = 640 * 480;
+const attach = { chat: { imgs: [], files: [] }, pm: { imgs: [], files: [] }, mail: { imgs: [], files: [] } };
+const attachInput = { chat: "chatInput", pm: "pmInput", mail: "mailBody" };
+// the text of a message without the file links (they get their own line)
+const msgText = (html) => {
+  if (!/retroshare:\/\/file/i.test(html || "")) return plain(html);
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  doc.querySelectorAll('a[href^="retroshare://file"]').forEach((a) => a.remove());
+  return plain(doc.body.innerHTML).replace(/\(\s*[\d.,]+\s*[kMGT]?B\s*\)/g, "").trim();
+};
+// retroshare://file?name=..&size=..&hash=.. links in a message (RetroShareLink::createFile())
+const chatFiles = (html) => {
+  if (!html || !/retroshare:\/\/file/i.test(html)) return [];
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  return [...doc.querySelectorAll('a[href^="retroshare://file"]')].map((a) => parseFileLink(a.getAttribute("href"))).filter(Boolean);
+};
+function parseFileLink(href) {
+  try {
+    const q = new URLSearchParams(String(href).replace(/^retroshare:\/\/file\??/i, ""));
+    const hash = (q.get("hash") || "").toLowerCase();
+    if (!/^[0-9a-f]{40}$/.test(hash)) return null;
+    return { name: q.get("name") || hash, size: Number(q.get("size") || 0), hash };
+  } catch (e) { return null; }
+}
+const fileLink = (f) => "retroshare://file?name=" + encodeURIComponent(f.name) + "&size=" + f.size + "&hash=" + f.hash;
+// the HTML RetroShare sends: text, embedded pictures, file links (RetroShareLink::toHtmlSize())
+function composeMsg(text, att) {
+  if (!att.imgs.length && !att.files.length) return text;
+  const parts = [];
+  if (text) parts.push(textToHtml(text));
+  for (const src of att.imgs) parts.push("<img src=\"" + src + "\">");
+  for (const f of att.files) parts.push("<a href=\"" + esc(fileLink(f)) + "\">" + esc(f.name) + "</a> (" + fmtBytes(f.size) + ")");
+  return parts.join("<br>");
+}
+let ftKnown = {};
+function fileDownloadBtn(f, src) {
+  const d = ftKnown[f.hash];
+  if (d) return d.state === 3 ? "<span class='ftState ok'>Downloaded</span>" : "<span class='ftState'>Downloading</span>";
+  return "<button class='btn ghost' data-cfile='" + esc(JSON.stringify(f)) + "' data-csrc='" + esc(src || "") + "'>Download</button>";
+}
+const chatFileHtml = (m) => (m.files || []).map((f) => "<div class='chatFile'><span>" + fileIcon(f.name) + "</span><span class='nm'>" + esc(f.name) + "</span><small>" + fmtBytes(f.size) + "</small>" +
+  (m.me ? "" : fileDownloadBtn(f, m.src)) + "</div>").join("");
+// downloading from a message: from the friend who sent it, else from friends who are online
+// (anonymous downloads through tunnels come with the next step of file sharing)
+async function downloadFile(f, src) {
+  const online = (state.friends || []).filter((x) => x.online).map((x) => x.id);
+  const srcIds = src ? [src, ...online.filter((x) => x !== src)] : online;
+  if (!srcIds.length) { alert("No friend is online to download " + f.name + " from."); return false; }
+  const r = await api("/rsFiles/FileRequest", { fileName: f.name, hash: f.hash, size: f.size, destPath: "", flags: 0, srcIds }).catch(() => null);
+  if (r && r.retval) ftKnown[f.hash] = { state: 0 };
+  return !!(r && r.retval);
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest && e.target.closest("[data-cfile]");
+  if (b) {
+    e.preventDefault();
+    b.disabled = true;
+    const ok = await downloadFile(JSON.parse(b.dataset.cfile), b.dataset.csrc);
+    b.outerHTML = ok ? "<span class='ftState'>Queued · see Files</span>" : "<span class='ftState bad'>can't download</span>";
+    return;
+  }
+  // a file link in a mail or post
+  const a = e.target.closest && e.target.closest('a[href^="retroshare://file"]');
+  if (a) {
+    e.preventDefault();
+    const f = parseFileLink(a.getAttribute("href"));
+    if (f && confirm("Download " + f.name + " (" + fmtBytes(f.size) + ")?")) {
+      if (await downloadFile(f, "")) a.insertAdjacentHTML("afterend", " <span class='ftState'>queued · see Files</span>");
+    }
+  }
+});
+// what we already download (for the buttons)
+async function refreshFtKnown() {
+  const r = await api("/rsFiles/rustyshareTransfers").catch(() => null);
+  ftKnown = {};
+  for (const d of (r && r.downloads) || []) ftKnown[d.hash] = d;
+}
+refreshFtKnown();
+setInterval(refreshFtKnown, 15000);
+
+function renderAttach(key) {
+  const a = attach[key], el = $(key + "Attach");
+  el.innerHTML = a.imgs.map((src, i) => "<div class='attItem'><img src='" + esc(src) + "' alt=''><small class='note'>" + fmtBytes(Math.round(src.length * 3 / 4)) + "</small><button data-attrm='img' data-i='" + i + "' title='Remove'>×</button></div>").join("") +
+    a.files.map((f, i) => "<div class='attItem" + (f.busy ? " busy" : "") + "'><div class='attFile'><b>" + fileIcon(f.name) + " " + esc(f.name) + "</b><small>" + (f.busy ? "adding… " + (f.pct || 0) + " %" : fmtBytes(f.size)) +
+      "</small></div><button data-attrm='file' data-i='" + i + "' title='Remove'>×</button></div>").join("");
+  el.querySelectorAll("[data-attrm]").forEach((b) => b.onclick = () => {
+    (b.dataset.attrm === "img" ? a.imgs : a.files).splice(+b.dataset.i, 1); renderAttach(key);
+  });
+}
+function clearAttach(key) { attach[key] = { imgs: [], files: [] }; renderAttach(key); }
+
+// RsHtml::makeEmbeddedImage(): at most 640x480 pixels and maxBytes; GIFs that fit stay as
+// they are (animations), others become JPEG (or PNG when small and transparent)
+async function embedImage(file, maxBytes) {
+  const readUrl = (blob) => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r.readAsDataURL(blob); });
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error("not a picture")); i.src = url; });
+    const w0 = img.naturalWidth, h0 = img.naturalHeight;
+    if (/gif$/i.test(file.type) && w0 * h0 <= MAX_PIXELS && file.size * 4 / 3 + 30 <= maxBytes) return await readUrl(file);
+    let scale = Math.min(1, Math.sqrt(MAX_PIXELS / (w0 * h0)));
+    const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
+    for (let round = 0; round < 12; round++) {
+      canvas.width = Math.max(1, Math.round(w0 * scale)); canvas.height = Math.max(1, Math.round(h0 * scale));
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      for (const q of [0.85, 0.7, 0.55, 0.4]) {
+        const data = canvas.toDataURL("image/jpeg", q);
+        if (data.length <= maxBytes) return data;
+      }
+      scale *= 0.75;
+    }
+    throw new Error("the picture can't be made small enough");
+  } finally { URL.revokeObjectURL(url); }
+}
+let pickFor = null;
+document.querySelectorAll("[data-pickimg]").forEach((b) => b.onclick = () => { pickFor = b.dataset.pickimg; $("imgPicker").value = ""; $("imgPicker").click(); });
+document.querySelectorAll("[data-pickfile]").forEach((b) => b.onclick = () => { pickFor = b.dataset.pickfile; $("filePicker").value = ""; $("filePicker").click(); });
+$("imgPicker").onchange = async () => {
+  const key = pickFor, a = attach[key];
+  for (const file of [...$("imgPicker").files]) {
+    // what is left for pictures in this message
+    const textLen = ($(attachInput[key]).value || "").length + 300;
+    const used = a.imgs.reduce((n, s) => n + s.length, 0);
+    const room = key === "chat" ? MAX_LOBBY_MSG - textLen - used : key === "mail" ? MAX_MAIL_MSG - textLen - used : MAX_PM_PICTURE;
+    if (room < 4000) { alert("No room for more pictures in this " + (key === "mail" ? "mail" : "message") + "."); break; }
+    try { a.imgs.push(await embedImage(file, room)); }
+    catch (e) { alert(file.name + ": " + e.message); }
+    renderAttach(key);
+  }
+};
+$("filePicker").onchange = () => {
+  const key = pickFor, a = attach[key];
+  for (const file of [...$("filePicker").files]) {
+    const entry = { name: file.name, size: file.size, hash: "", busy: true, pct: 0 };
+    a.files.push(entry);
+    renderAttach(key);
+    // upload to rustyshare (kept in the Attachments folder, hashed, offered to friends)
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/rsFiles/rustyshareAttach?name=" + encodeURIComponent(file.name));
+    xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) { entry.pct = Math.floor(ev.loaded * 100 / ev.total); renderAttach(key); } };
+    xhr.onload = () => {
+      let r = null;
+      try { r = JSON.parse(xhr.responseText); } catch (e) {}
+      if (r && r.retval) { entry.hash = r.hash; entry.size = r.size; entry.name = r.name; entry.busy = false; }
+      else { a.files.splice(a.files.indexOf(entry), 1); alert(file.name + ": " + ((r && r.errorMessage) || "can't add the file")); }
+      renderAttach(key);
+    };
+    xhr.onerror = () => { a.files.splice(a.files.indexOf(entry), 1); renderAttach(key); alert(file.name + ": upload failed"); };
+    xhr.send(file);
+  }
+};
+
+// emoji picker
+const EMOJI = [
+  ["😀", "Smileys", "😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 😚 😙 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🤫 🤔 🤐 🤨 😐 😑 😶 😏 😒 🙄 😬 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🥵 🥶 🥴 😵 🤯 🤠 🥳 😎 🤓 🧐 😕 😟 🙁 😮 😯 😲 😳 🥺 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 💩 🤡 👻 👽 🤖 😺 😸 😹 😻 😼 😽 🙀 😿 😾"],
+  ["👍", "People", "👋 🤚 🖐 ✋ 🖖 👌 🤌 🤏 ✌ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✍ 💪 🦾 👀 👁 👅 👄 🧠 👶 🧒 👦 👧 🧑 👨 👩 🧓 👴 👵 🙋 🙇 🤦 🤷 💁 🙅 🙆 🧑‍💻 🕵 👮 👷 🤴 👸 🧙 🧛 🧜 🧚 🦸 🦹 💃 🕺 👯 🚶 🏃"],
+  ["❤", "Hearts", "❤ 🧡 💛 💚 💙 💜 🤎 🖤 🤍 💔 ❣ 💕 💞 💓 💗 💖 💘 💝 💟 💋 💯 💢 💥 💫 💦 💨 🕳 💬 💭 💤 ✨ 🌟 ⭐ 🔥 🎉 🎊 🎁 🎈 🏆 🥇 🥈 🥉"],
+  ["🐶", "Nature", "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐔 🐧 🐦 🐤 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🐛 🦋 🐌 🐞 🐜 🐢 🐍 🦎 🐙 🦑 🦀 🐠 🐟 🐬 🐳 🦈 🐊 🐘 🦒 🐄 🐑 🐐 🦌 🐕 🐈 🌵 🎄 🌲 🌳 🌴 🌱 🌿 🍀 🍁 🍂 🌷 🌹 🌺 🌸 🌼 🌻 🌞 🌝 🌙 🌎 🌈 ☀ ⛅ ☁ 🌧 ⛈ 🌩 ❄ ☃ 🌊"],
+  ["🍕", "Food", "🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🫐 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🍆 🥑 🥦 🥕 🌽 🌶 🥔 🥐 🍞 🥖 🧀 🥚 🍳 🥞 🥓 🍗 🍖 🌭 🍔 🍟 🍕 🥪 🌮 🌯 🥗 🍝 🍜 🍣 🍱 🍤 🍚 🍙 🍰 🎂 🧁 🍩 🍪 🍫 🍬 🍭 🍦 🍿 ☕ 🍵 🧃 🥤 🍺 🍻 🥂 🍷 🥃 🍸 🍹 🍾"],
+  ["⚽", "Activity", "⚽ 🏀 🏈 ⚾ 🎾 🏐 🏉 🎱 🏓 🏸 🏒 🥊 🥋 ⛳ 🎣 🎽 🛹 ⛸ 🎿 🏂 🏋 🚴 🏊 🧗 🎯 🎮 🕹 🎲 ♟ 🧩 🎨 🎬 🎤 🎧 🎼 🎹 🥁 🎷 🎺 🎸 🎻"],
+  ["🚗", "Travel", "🚗 🚕 🚙 🚌 🏎 🚓 🚑 🚒 🚚 🚜 🛵 🏍 🚲 🛴 🚂 🚆 🚇 ✈ 🛫 🛬 🚀 🛸 🚁 ⛵ 🚤 🛳 ⚓ 🗺 🗽 🗼 🏰 🏯 🏟 🎡 🎢 🏖 🏝 🏜 🌋 ⛰ 🏔 🏕 🏠 🏡 🏢 🏥 🏦 🏨 🏪 🏫 ⛪ 🕌 🕍 ⛩ 🌃 🌆 🌉"],
+  ["💡", "Objects", "⌚ 📱 💻 ⌨ 🖥 🖨 🖱 💾 💿 📷 📹 🎥 📞 ☎ 📺 📻 🧭 ⏰ ⌛ ⏳ 📡 🔋 🔌 💡 🔦 🕯 💸 💵 💶 💰 💳 💎 ⚖ 🔧 🔨 ⚒ 🛠 ⛏ 🔩 ⚙ 🔫 💣 🔪 🛡 🚬 🔮 💊 💉 🧪 🌡 🧹 🧻 🛁 🔑 🗝 🚪 🛋 🛏 🧸 🎁 ✉ 📩 📦 📜 📄 📊 📈 📉 📅 📌 📎 ✂ 🔒 🔓 🖊 ✏ 📝 🔍 🔎"],
+  ["✅", "Symbols", "✅ ☑ ✔ ❌ ❎ ➕ ➖ ➗ ✖ ❓ ❔ ❕ ❗ ‼ ⁉ 💲 ♻ ⚠ 🚫 ⛔ 🔞 📵 🆗 🆕 🆒 🆓 🆘 🔝 🔙 🔜 ▶ ⏸ ⏹ ⏺ ⏭ ⏮ ⏩ ⏪ 🔀 🔁 🔂 ⬆ ⬇ ⬅ ➡ ↗ ↘ ↙ ↖ ↕ ↔ 🔃 🔄 ℹ 🔤 🔢 #️⃣ 0️⃣ 1️⃣ 2️⃣ 3️⃣ 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪ 🟥 🟩 🟦 ☮ ☯ ☢ ☣ ♈ ♉ ♊ ♋ ♌ ♍ ♎ ♏ ♐ ♑ ♒ ♓ ⚛ 🏳 🏴 🏁 🚩 🏳‍🌈"],
+];
+const emoji = { target: null, cat: 0, recent: [] };
+try { emoji.recent = JSON.parse(localStorage.getItem("rustyshare.emojiRecent") || "[]"); } catch (e) {}
+function renderEmoji() {
+  const cats = [["🕘", "Recently used", emoji.recent.join(" ")], ...EMOJI];
+  if (!emoji.recent.length && emoji.cat === 0) emoji.cat = 1;
+  $("emCats").innerHTML = cats.map((c, i) => "<button class='" + (i === emoji.cat ? "on" : "") + "' data-emcat='" + i + "' title='" + c[1] + "'>" + c[0] + "</button>").join("");
+  const c = cats[emoji.cat];
+  $("emGrid").innerHTML = "<div class='emLabel'>" + c[1] + "</div>" + c[2].split(" ").filter(Boolean).map((e) => "<button data-em='" + e + "'>" + e + "</button>").join("");
+  $("emCats").querySelectorAll("[data-emcat]").forEach((b) => b.onclick = (ev) => { ev.stopPropagation(); emoji.cat = +b.dataset.emcat; renderEmoji(); });
+  $("emGrid").querySelectorAll("[data-em]").forEach((b) => b.onclick = (ev) => { ev.stopPropagation(); insertEmoji(b.dataset.em); });
+}
+function insertEmoji(e) {
+  const t = emoji.target;
+  if (t && !t.disabled) {
+    const a = t.selectionStart ?? t.value.length, z = t.selectionEnd ?? t.value.length;
+    t.value = t.value.slice(0, a) + e + t.value.slice(z);
+    t.selectionStart = t.selectionEnd = a + e.length;
+    t.focus();
+  }
+  emoji.recent = [e, ...emoji.recent.filter((x) => x !== e)].slice(0, 32);
+  try { localStorage.setItem("rustyshare.emojiRecent", JSON.stringify(emoji.recent)); } catch (err) {}
+}
+document.querySelectorAll("[data-emoji]").forEach((b) => b.onclick = (ev) => {
+  ev.stopPropagation();
+  const pop = $("emojiPop");
+  if (!pop.hidden && emoji.target === $(b.dataset.emoji)) { pop.hidden = true; return; }
+  emoji.target = $(b.dataset.emoji);
+  // inside a dialog the picker has to be in the dialog (top layer)
+  const dlg = b.closest("dialog");
+  (dlg || document.body).appendChild(pop);
+  emoji.cat = emoji.recent.length ? 0 : 1;
+  renderEmoji();
+  pop.hidden = false;
+  const r = b.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+  pop.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left)) + "px";
+  pop.style.top = (r.top - h - 6 > 8 ? r.top - h - 6 : r.bottom + 6) + "px";
+});
+document.addEventListener("click", (e) => { if (!$("emojiPop").hidden && !e.target.closest("#emojiPop")) $("emojiPop").hidden = true; });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("emojiPop").hidden) { $("emojiPop").hidden = true; e.stopPropagation(); } }, true);
+// the tools follow their input (disabled when there is nobody to write to)
+function syncComposeTools() {
+  for (const [key, id] of Object.entries(attachInput)) {
+    const dis = $(id).disabled;
+    document.querySelectorAll("[data-pickimg='" + key + "'], [data-pickfile='" + key + "'], [data-emoji='" + id + "']").forEach((b) => { if (b.disabled !== dis) b.disabled = dis; });
+  }
+}
+const composeObserver = new MutationObserver(syncComposeTools);
+for (const id of Object.values(attachInput)) composeObserver.observe($(id), { attributes: true, attributeFilter: ["disabled"] });
+syncComposeTools();
 
 // --- files: transfers, friends' files, shared folders ----------------------------------
 const FT = { tab: "transfers", friend: null, dir: "", ownDir: "", timer: null, search: "" };
