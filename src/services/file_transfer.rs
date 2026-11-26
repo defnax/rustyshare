@@ -7,6 +7,10 @@
 //! - downloading: the file is asked from the sources that are online in slices of
 //!   256 kB, a few at a time, written to the partial file; a finished file is checked
 //!   (SHA1 of the whole file = its hash) and moved to the download folder
+//! - anonymous transfers (ftServer as turtle client, see `ft_turtle.rs`): every download
+//!   also gets turtle tunnels for H(H(F)); the same requests, data, maps and CRCs go
+//!   through them as encrypted turtle file items. Sources are friends' location ids or
+//!   "t:" + the tunnel's virtual peer id.
 
 use std::{
     collections::HashMap,
@@ -32,7 +36,11 @@ use crate::{
     files::{self, add_range, chunk_len, hash_hex, now, Hash, Upload, CHUNK_SIZE},
     low_level_parsing::{headers::ServiceHeader, Packet},
     model::{intercom::Intercom, DataCore},
-    services::Service,
+    services::{
+        ft_turtle::{self, FtCmd, FtEvent},
+        gxs_tunnel::Vpid,
+        Service,
+    },
 };
 
 const SUB_DATA_REQUEST: u8 = 0x01;
@@ -66,6 +74,22 @@ pub struct FileTransfer {
     checks: (UnboundedSender<(String, bool)>, UnboundedReceiver<(String, bool)>),
     /// failed checks per download
     check_failures: HashMap<String, u32>,
+    ft_events: UnboundedReceiver<FtEvent>,
+    /// tunnel sources of our downloads: H(H(F)) -> virtual peers
+    turtle_sources: HashMap<Hash, Vec<Vpid>>,
+    /// tunnels in which we send a file: virtual peer -> H(H(F))
+    turtle_clients: HashMap<Vpid, Hash>,
+    /// downloads we dig tunnels for: H(H(F)) -> F
+    monitored: HashMap<Hash, Hash>,
+}
+
+/// the source name of a tunnel
+fn tunnel_source(vpid: &Vpid) -> String {
+    format!("t:{}", hex::encode(vpid))
+}
+
+fn source_vpid(source: &str) -> Option<Vpid> {
+    hex::decode(source.strip_prefix("t:")?).ok()?.try_into().ok()
 }
 
 fn file_item(size: u64, hash: &Hash) -> Vec<u8> {
@@ -128,6 +152,16 @@ fn parse_data_item(d: &[u8]) -> Option<(u64, Hash, u64, &[u8])> {
     Some((size, hash, offset, data))
 }
 
+/// CompressedChunkMap with every chunk
+fn full_map(size: u64) -> Vec<u32> {
+    let chunks = files::chunk_count(size);
+    let mut map = vec![0u32; ((chunks + 31) / 32) as usize];
+    for c in 0..chunks {
+        map[(c >> 5) as usize] |= 1 << (c & 31);
+    }
+    map
+}
+
 fn map_payload(is_client: bool, hash: &Hash, map: &[u32]) -> Vec<u8> {
     let mut v = vec![is_client as u8];
     v.extend(hash);
@@ -140,7 +174,17 @@ fn map_payload(is_client: bool, hash: &Hash, map: &[u32]) -> Vec<u8> {
 
 impl FileTransfer {
     pub async fn new(core: &Arc<DataCore>, core_tx: UnboundedSender<Intercom>, rx: UnboundedReceiver<Intercom>) -> Self {
-        FileTransfer { rx, core: core.to_owned(), core_tx, checks: unbounded_channel(), check_failures: HashMap::new() }
+        FileTransfer {
+            rx,
+            core: core.to_owned(),
+            core_tx,
+            checks: unbounded_channel(),
+            check_failures: HashMap::new(),
+            ft_events: ft_turtle::events(),
+            turtle_sources: HashMap::new(),
+            turtle_clients: HashMap::new(),
+            monitored: HashMap::new(),
+        }
     }
 
     fn send(core_tx: &UnboundedSender<Intercom>, peer: Arc<SslId>, sub_type: u8, payload: Vec<u8>) {
@@ -268,12 +312,7 @@ impl FileTransfer {
         if !is_client {
             // a client asks what we have: everything
             let Some((_, size, _)) = Self::source_file(hash) else { return };
-            let chunks = files::chunk_count(size);
-            let mut map = vec![0u32; ((chunks + 31) / 32) as usize];
-            for c in 0..chunks {
-                map[(c >> 5) as usize] |= 1 << (c & 31);
-            }
-            Self::send(&self.core_tx, peer, SUB_CHUNK_MAP, map_payload(true, hash, &map));
+            Self::send(&self.core_tx, peer, SUB_CHUNK_MAP, map_payload(true, hash, &full_map(size)));
         } else {
             // a source asks how far our download is
             let map = files::files().and_then(|f| f.downloads.get(&hash_hex(hash)).map(|d| d.done.clone()));
@@ -294,6 +333,140 @@ impl FileTransfer {
             p.extend(chunk.to_be_bytes());
             p.extend(openssl::sha::sha1(&data));
             Self::send(&core_tx, peer, SUB_CHUNK_CRC, p);
+        });
+    }
+
+    /// an item into a tunnel, encrypted with the file hash (ftServer::sendTurtleItem())
+    fn send_turtle(vpid: Vpid, real_hash: &Hash, clear: &[u8]) {
+        match ft_turtle::encrypt_item(real_hash, clear) {
+            Some(data) => _ = ft_turtle::command(FtCmd::Send { vpid, data }),
+            None => warn!("[ft] can't encrypt a file item"),
+        }
+    }
+
+    /// ftServer::addVirtualPeer() / removeVirtualPeer() / receiveTurtleData()
+    fn handle_ft_event(&mut self, evt: FtEvent) {
+        match evt {
+            FtEvent::Source { enc_hash, vpid, client_side: true } => {
+                let v = self.turtle_sources.entry(enc_hash).or_default();
+                if !v.contains(&vpid) {
+                    v.push(vpid);
+                    debug!("[ft] new anonymous source for {}", hash_hex(&enc_hash));
+                }
+            }
+            FtEvent::Source { enc_hash, vpid, client_side: false } => {
+                self.turtle_clients.insert(vpid, enc_hash);
+            }
+            FtEvent::SourceGone { vpid } => {
+                for v in self.turtle_sources.values_mut() {
+                    v.retain(|x| *x != vpid);
+                }
+                self.turtle_clients.remove(&vpid);
+            }
+            FtEvent::Data { vpid, enc_hash, client_side, data } => {
+                let real = if client_side {
+                    self.monitored.get(&enc_hash).copied()
+                } else {
+                    files::files().and_then(|f| f.anon_file(&enc_hash))
+                };
+                let Some(real) = real else {
+                    return debug!("[ft] tunnel data for an unknown file {}", hash_hex(&enc_hash));
+                };
+                let Some(clear) = ft_turtle::decrypt_item(&real, &data) else {
+                    return warn!("[ft] can't decrypt a file item from a tunnel");
+                };
+                let Some((sub, body)) = ft_turtle::parse_turtle_item(&clear) else {
+                    return warn!("[ft] broken file item from a tunnel");
+                };
+                self.handle_turtle_item(vpid, real, client_side, sub, body);
+            }
+        }
+    }
+
+    /// ftServer::receiveTurtleData(): the decrypted file items
+    fn handle_turtle_item(&mut self, vpid: Vpid, real: Hash, client_side: bool, sub: u8, b: &[u8]) {
+        match sub {
+            ft_turtle::SUB_FILE_REQUEST if !client_side => {
+                let (Some(offset), Some(size)) = (ft_turtle::be_u64(b, 4), ft_turtle::be_u32(b, 12)) else { return };
+                self.serve_turtle(vpid, real, offset, size);
+            }
+            ft_turtle::SUB_FILE_DATA if client_side => {
+                let (Some(offset), Some(len)) = (ft_turtle::be_u64(b, 4), ft_turtle::be_u32(b, 12)) else { return };
+                let Some(data) = b.get(16..16 + len as usize) else { return };
+                self.recv_data(&tunnel_source(&vpid), &real, offset, data);
+            }
+            ft_turtle::SUB_FILE_MAP_REQUEST => {
+                let map = if client_side {
+                    // the source asks how far our download is
+                    files::files().and_then(|f| f.downloads.get(&hash_hex(&real)).map(|d| d.done.clone()))
+                } else {
+                    files::files().and_then(|f| f.turtle_file(&real)).map(|(_, size, _)| full_map(size))
+                };
+                if let Some(map) = map {
+                    Self::send_turtle(vpid, &real, &ft_turtle::file_map(&map));
+                }
+            }
+            ft_turtle::SUB_FILE_MAP if client_side => {
+                let Some(n) = ft_turtle::be_u32(b, 8) else { return };
+                let map: Vec<u32> = (0..n.min(1 << 20) as usize).map_while(|i| ft_turtle::be_u32(b, 12 + 4 * i)).collect();
+                if let Some(mut f) = files::files() {
+                    if let Some(dl) = f.downloads.get_mut(&hash_hex(&real)) {
+                        dl.runtime.source_maps.insert(tunnel_source(&vpid), map);
+                    }
+                }
+            }
+            ft_turtle::SUB_CHUNK_CRC_REQUEST if !client_side => {
+                let Some(chunk) = ft_turtle::be_u32(b, 4) else { return };
+                let Some((path, size, _)) = files::files().and_then(|f| f.turtle_file(&real)) else { return };
+                tokio::task::spawn_blocking(move || {
+                    let len = chunk_len(size, chunk) as usize;
+                    let Ok(data) = files::read_part(&path, chunk as u64 * CHUNK_SIZE, len) else { return };
+                    Self::send_turtle(vpid, &real, &ft_turtle::chunk_crc(chunk, &openssl::sha::sha1(&data)));
+                });
+            }
+            ft_turtle::SUB_CHUNK_CRC => trace!("[ft] chunk CRC from a tunnel (not used)"),
+            other => debug!("[ft] unexpected file item {other:#x} from a tunnel (client side: {client_side})"),
+        }
+    }
+
+    /// a data request from a tunnel: the file goes back in pieces of at most 240 kB
+    fn serve_turtle(&self, vpid: Vpid, real: Hash, offset: u64, size: u32) {
+        if size > MAX_REQUEST {
+            return warn!("[ft] a tunnel asks a too large part ({size} bytes)");
+        }
+        let Some((path, file_size, name)) = files::files().and_then(|f| f.turtle_file(&real)) else {
+            return debug!("[ft] a tunnel asks {} which we don't share anonymously", hash_hex(&real));
+        };
+        if offset >= file_size {
+            return;
+        }
+        tokio::task::spawn_blocking(move || {
+            let len = (size as u64).min(file_size - offset) as usize;
+            let data = match files::read_part(&path, offset, len) {
+                Ok(d) => d,
+                Err(e) => return warn!("[ft] can't read {}: {e}", path.display()),
+            };
+            for (i, piece) in data.chunks(MAX_FT_CHUNK).enumerate() {
+                let item = ft_turtle::file_data(offset + (i * MAX_FT_CHUNK) as u64, piece);
+                Self::send_turtle(vpid, &real, &item);
+            }
+            if let Some(mut f) = files::files() {
+                let key = (tunnel_source(&vpid), hash_hex(&real));
+                let up = f.uploads.entry(key).or_insert_with(|| Upload {
+                    peer: tunnel_source(&vpid),
+                    hash: hash_hex(&real),
+                    name,
+                    size: file_size,
+                    sent: 0,
+                    last: 0,
+                    recent: vec![],
+                });
+                up.sent += data.len() as u64;
+                up.last = now();
+                up.recent.push((Instant::now(), data.len() as u64));
+                let cutoff = Instant::now() - Duration::from_secs(10);
+                up.recent.retain(|(t, _)| *t > cutoff);
+            }
         });
     }
 
@@ -347,12 +520,34 @@ impl FileTransfer {
             self.core.get_connected_peers().lock().await.0.keys().map(|p| (p.to_string(), p.clone())).collect();
         let mut requests = vec![];
         let mut map_requests = vec![];
+        let mut turtle_requests: Vec<(Vpid, Hash, Vec<u8>)> = vec![];
         let mut checks = vec![];
         {
             let Some(mut f) = files::files() else { return };
             let t = now();
             f.uploads.retain(|_, u| u.last + 600 > t);
             let partials = f.config.partials_dir.clone();
+
+            // every active download also looks for anonymous sources (tunnels to H(H(F)))
+            let wanted: HashMap<Hash, Hash> = f
+                .downloads
+                .values()
+                .filter(|d| matches!(d.state, files::DL_DOWNLOADING | files::DL_WAITING))
+                .filter_map(|d| files::parse_hash(&d.hash))
+                .map(|h| (ft_turtle::encrypt_hash(&h), h))
+                .collect();
+            for (enc, real) in &wanted {
+                if !self.monitored.contains_key(enc) && ft_turtle::command(FtCmd::Monitor(*enc)) {
+                    self.monitored.insert(*enc, *real);
+                }
+            }
+            let gone: Vec<Hash> = self.monitored.keys().filter(|e| !wanted.contains_key(*e)).copied().collect();
+            for enc in gone {
+                ft_turtle::command(FtCmd::StopMonitor(enc));
+                self.monitored.remove(&enc);
+                self.turtle_sources.remove(&enc);
+            }
+
             for dl in f.downloads.values_mut() {
                 if !matches!(dl.state, files::DL_DOWNLOADING | files::DL_WAITING) {
                     continue;
@@ -364,17 +559,28 @@ impl FileTransfer {
                     }
                     continue;
                 }
-                let online: Vec<String> = dl.sources.iter().filter(|s| connected.contains_key(*s)).cloned().collect();
+                let Some(hash) = files::parse_hash(&dl.hash) else { continue };
+                // friends that are online, and the tunnels
+                let tunnels: Vec<String> = self
+                    .turtle_sources
+                    .get(&ft_turtle::encrypt_hash(&hash))
+                    .map(|v| v.iter().map(tunnel_source).collect())
+                    .unwrap_or_default();
+                dl.runtime.tunnels = tunnels.len();
+                let mut online: Vec<String> = dl.sources.iter().filter(|s| connected.contains_key(*s)).cloned().collect();
+                online.extend(tunnels);
                 dl.state = if online.is_empty() { files::DL_WAITING } else { files::DL_DOWNLOADING };
                 if online.is_empty() {
                     dl.runtime.in_flight.clear();
                     continue;
                 }
                 // ask the sources what they have, once
-                let Some(hash) = files::parse_hash(&dl.hash) else { continue };
                 for s in &online {
                     if dl.runtime.map_asked.insert(s.clone()) {
-                        map_requests.push((connected[s].clone(), hash));
+                        match source_vpid(s) {
+                            Some(vpid) => turtle_requests.push((vpid, hash, ft_turtle::file_map_request())),
+                            None => map_requests.push((connected[s].clone(), hash)),
+                        }
                     }
                 }
                 let now_i = Instant::now();
@@ -421,7 +627,10 @@ impl FileTransfer {
                             let source = have[next_source % have.len()].clone();
                             next_source += 1;
                             dl.runtime.in_flight.push((at, size, source.clone(), now_i));
-                            requests.push((connected[&source].clone(), hash, dl.size, at, size));
+                            match source_vpid(&source) {
+                                Some(vpid) => turtle_requests.push((vpid, hash, ft_turtle::file_request(at, size))),
+                                None => requests.push((connected[&source].clone(), hash, dl.size, at, size)),
+                            }
                             at += size as u64;
                         }
                         at = at.max(b);
@@ -433,6 +642,9 @@ impl FileTransfer {
             let mut p = vec![0u8]; // is_client = false: the request is for a server's map
             p.extend(hash);
             Self::send(&self.core_tx, peer, SUB_CHUNK_MAP_REQUEST, p);
+        }
+        for (vpid, hash, item) in turtle_requests {
+            Self::send_turtle(vpid, &hash, &item);
         }
         for (peer, hash, size, offset, chunk) in requests {
             let mut p = offset.to_be_bytes().to_vec();
@@ -531,6 +743,7 @@ impl Service for FileTransfer {
                         }
                     }
                     Some((hash, ok)) = self.checks.1.recv() => self.check_done(hash, ok),
+                    Some(evt) = self.ft_events.recv() => self.handle_ft_event(evt),
                     _ = files::transfers_wait() => self.tick().await,
                     _ = timer.tick() => self.tick().await,
                 }

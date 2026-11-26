@@ -141,6 +141,8 @@ pub struct LocalTree {
     pub by_hash: HashMap<Hash, usize>,
     /// file hash -> (path, size, name, DIR_FLAGS_*)
     pub files: HashMap<Hash, (PathBuf, u64, String, u32)>,
+    /// H(H(F)) -> F for files shared for anonymous download (turtle tunnel requests)
+    pub anon: HashMap<Hash, Hash>,
     pub total_files: u64,
     pub total_size: u64,
 }
@@ -453,6 +455,8 @@ pub struct DownloadRuntime {
     /// (time, bytes) of the last seconds, for the rate
     pub recent: Vec<(Instant, u64)>,
     pub map_asked: HashSet<String>,
+    /// anonymous sources (tunnels) right now
+    pub tunnels: usize,
 }
 
 impl Download {
@@ -543,6 +547,23 @@ impl Upload {
     }
 }
 
+/// one of our anonymous searches
+pub struct Search {
+    pub id: u32,
+    pub query: String,
+    pub started: u64,
+    /// file hash -> hit
+    pub results: HashMap<String, SearchHit>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct SearchHit {
+    pub name: String,
+    pub size: u64,
+    /// how many answers named this file
+    pub sources: u32,
+}
+
 #[derive(Clone, Debug, Serialize, Default)]
 pub struct HashingStatus {
     pub file: String,
@@ -561,6 +582,7 @@ pub struct Files {
     pub uploads: HashMap<(String, String), Upload>,
     pub hashing: Option<HashingStatus>,
     pub scanning: bool,
+    pub searches: Vec<Search>,
     downloads_saved: Option<Instant>,
 }
 
@@ -632,6 +654,7 @@ pub fn load(config_dir: PathBuf, location_dir: PathBuf) {
         uploads: HashMap::new(),
         hashing: None,
         scanning: false,
+        searches: vec![],
         downloads_saved: None,
     };
     files.save_config();
@@ -681,6 +704,51 @@ impl Files {
             .iter()
             .find(|e| e.hash == h && Path::new(&e.path).is_file())
             .map(|e| (PathBuf::from(&e.path), e.size, e.name.clone()))
+    }
+
+    /// ftServer::handleTunnelRequest(): the file hash F for H(H(F)), when the file may go
+    /// through anonymous tunnels (shared for anonymous download, or an attached file)
+    pub fn anon_file(&self, enc_hash: &Hash) -> Option<Hash> {
+        if let Some(h) = self.local.anon.get(enc_hash) {
+            return Some(*h);
+        }
+        self.config
+            .extra
+            .iter()
+            .filter_map(|e| parse_hash(&e.hash))
+            .find(|h| sha1(h) == *enc_hash)
+    }
+
+    /// the file to send through a tunnel
+    pub fn turtle_file(&self, hash: &Hash) -> Option<(PathBuf, u64, String)> {
+        if let Some((path, size, name, flags)) = self.local.files.get(hash) {
+            if flags & DIR_FLAGS_ANONYMOUS_DOWNLOAD != 0 {
+                return Some((path.clone(), *size, name.clone()));
+            }
+        }
+        let h = hash_hex(hash);
+        self.config
+            .extra
+            .iter()
+            .find(|e| e.hash == h && Path::new(&e.path).is_file())
+            .map(|e| (PathBuf::from(&e.path), e.size, e.name.clone()))
+    }
+
+    /// results of our turtle search
+    pub fn add_search_results(&mut self, request_id: u32, hits: Vec<(String, u64, Hash)>) {
+        let Some(s) = self.searches.iter_mut().find(|s| s.id == request_id) else { return };
+        for (name, size, hash) in hits {
+            let r = s.results.entry(hash_hex(&hash)).or_insert_with(|| SearchHit { name: name.clone(), size, sources: 0 });
+            r.sources += 1;
+        }
+    }
+
+    /// a new search of ours (the last 10 are kept)
+    pub fn new_search(&mut self, id: u32, query: &str) {
+        self.searches.push(Search { id, query: query.to_owned(), started: now(), results: HashMap::new() });
+        if self.searches.len() > 10 {
+            self.searches.remove(0);
+        }
     }
 
     /// the folder for attached files (in the location folder)
@@ -967,6 +1035,9 @@ fn add_dir(
         t.total_files += 1;
         t.total_size += size;
         t.files.entry(h).or_insert_with(|| (path.clone(), *size, name.clone(), flags));
+        if flags & DIR_FLAGS_ANONYMOUS_DOWNLOAD != 0 {
+            t.anon.insert(sha1(&h), h);
+        }
     }
     // content digest: name, files and the sub folders' times
     let mut digest = vec![];

@@ -1,8 +1,11 @@
 //! Turtle router (service 0x0014), like libretroshare's `turtle/p3turtle.cc`:
-//! - forwards tunnel requests, tunnel answers and tunnel data of others
-//! - digs own tunnels (for GXS tunnels / distant chat) and answers tunnel requests
-//!   for our own identities; the data of tunnels ending here goes to `gxs_tunnel.rs`
-//!   (distant chat) or `grouter.rs` (distant mail)
+//! - forwards tunnel requests, tunnel answers, tunnel data and searches of others
+//! - digs own tunnels (for GXS tunnels / distant chat, distant mail, downloads) and
+//!   answers tunnel requests for our own identities and files; the data of tunnels
+//!   ending here goes to `gxs_tunnel.rs` (distant chat), `grouter.rs` (distant mail) or
+//!   the file transfer service (`ft_turtle.rs`, anonymous downloads)
+//! - file searches: answers with the files of folders shared for anonymous search and
+//!   sends our own searches
 //!
 //! Tunnel ids like RetroShare: the requester sends a "partial tunnel id" made from the
 //! hash and its location id, the answering side xors in its own part. Virtual peer id
@@ -34,6 +37,7 @@ use crate::{
     model::{intercom::Intercom, DataCore},
     services::{
         grouter::{GRouter, GRouterCmd},
+        ft_turtle::{self, FtCmd, FtEvent},
         gxs_tunnel::{GxsTunnels, Hash, TunnelCmd, TurtleAction, Vpid},
         Service,
     },
@@ -69,12 +73,33 @@ const MAXIMUM_TUNNEL_IDLE_TIME: Duration = Duration::from_secs(60);
 const EMPTY_TUNNELS_DIGGING_TIME: Duration = Duration::from_secs(50);
 /// TURTLE_MAX_SEARCH_DEPTH
 const MAX_DEPTH: u16 = 6;
+/// downloads look for more sources this often (REGULAR_TUNNEL_DIGGING_TIME)
+const REGULAR_TUNNEL_DIGGING_TIME: Duration = Duration::from_secs(300);
+/// SEARCH_REQUESTS_LIFE_TIME / SEARCH_REQUESTS_RESULT_TIME
+const SEARCH_REQUESTS_LIFE_TIME: Duration = Duration::from_secs(600);
+const SEARCH_REQUESTS_RESULT_TIME: Duration = Duration::from_secs(20);
+/// MAX_ALLOWED_SR_IN_CACHE
+const MAX_ALLOWED_SR_IN_CACHE: usize = 120;
+/// TURTLE_MAX_SEARCH_REQ_ACCEPTED_SERIAL_SIZE (whole item)
+const MAX_SEARCH_REQ_SIZE: usize = 200;
+/// TURTLE_SEARCH_RESULT_MAX_HITS_DEFAULT (generic searches of other services)
+const MAX_HITS_DEFAULT: u32 = 100;
+
+/// A search we forwarded or sent (TurtleSearchRequestInfo).
+struct SearchRequest {
+    origin: End,
+    time: Instant,
+    result_count: u32,
+    max_hits: u32,
+}
 
 /// Who uses a tunnel starting or ending here (RsTurtleClientService).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Client {
     GxsTunnel,
     GRouter,
+    /// file transfer (ftServer)
+    Files,
 }
 
 /// One end of a tunnel: a friend, or we.
@@ -135,6 +160,8 @@ pub struct Turtle {
     grouter: GRouter,
     grouter_rx: UnboundedReceiver<GRouterCmd>,
     grouter_packets: UnboundedReceiver<Packet>,
+    ft_rx: UnboundedReceiver<FtCmd>,
+    searches: HashMap<u32, SearchRequest>,
 
     timer_maintenance: Interval,
     timer_second: Interval,
@@ -169,6 +196,8 @@ impl Turtle {
             grouter,
             grouter_rx,
             grouter_packets,
+            ft_rx: ft_turtle::commands(),
+            searches: HashMap::new(),
 
             timer_maintenance: interval(Duration::from_secs(10)),
             timer_second: interval(Duration::from_secs(1)),
@@ -205,29 +234,26 @@ impl Turtle {
         res
     }
 
-    async fn handle_incoming(&mut self, header: &ServiceHeader, mut packet: Packet) {
+    async fn handle_incoming(&mut self, header: &ServiceHeader, packet: Packet) {
         trace!("handle_incoming: {header:?}");
         match header.sub_type {
-            TURTLE_SUB_TYPE_STRING_SEARCH_REQUEST => {
-                if let Ok(item) = from_retroshare_wire_result::<TurtleStringSearchRequestItem>(&mut packet.payload) {
-                    trace!("search request: string: {item:?}");
-                }
-            }
             TURTLE_SUB_TYPE_OPEN_TUNNEL => self.handle_open_tunnel(packet).await,
             TURTLE_SUB_TYPE_TUNNEL_OK => self.handle_tunnel_ok(packet).await,
-            TURTLE_SUB_TYPE_GENERIC_DATA => self.handle_generic_data(packet, false).await,
-            TURTLE_SUB_TYPE_GENERIC_FAST_DATA => self.handle_generic_data(packet, true).await,
-            TURTLE_SUB_TYPE_REGEXP_SEARCH_REQUEST | TURTLE_SUB_TYPE_GENERIC_SEARCH_REQUEST => {
-                trace!("search request {:#x} (no file sharing yet)", header.sub_type)
+            TURTLE_SUB_TYPE_GENERIC_DATA => self.handle_generic_data(packet, header.sub_type).await,
+            TURTLE_SUB_TYPE_GENERIC_FAST_DATA => self.handle_generic_data(packet, header.sub_type).await,
+            TURTLE_SUB_TYPE_STRING_SEARCH_REQUEST
+            | TURTLE_SUB_TYPE_REGEXP_SEARCH_REQUEST
+            | TURTLE_SUB_TYPE_GENERIC_SEARCH_REQUEST => self.handle_search_request(header.sub_type, packet),
+            TURTLE_SUB_TYPE_FT_SEARCH_RESULT | TURTLE_SUB_TYPE_GENERIC_SEARCH_RESULT => {
+                self.handle_search_result(header.sub_type, packet)
             }
-            TURTLE_SUB_TYPE_FT_SEARCH_RESULT
-            | TURTLE_SUB_TYPE_FILE_REQUEST
+            // file items of old, unencrypted tunnels: only passed on
+            TURTLE_SUB_TYPE_FILE_REQUEST
             | TURTLE_SUB_TYPE_FILE_DATA
-            | TURTLE_SUB_TYPE_GENERIC_SEARCH_RESULT
             | TURTLE_SUB_TYPE_FILE_MAP
             | TURTLE_SUB_TYPE_FILE_MAP_REQUEST
             | TURTLE_SUB_TYPE_CHUNK_CRC
-            | TURTLE_SUB_TYPE_CHUNK_CRC_REQUEST => {}
+            | TURTLE_SUB_TYPE_CHUNK_CRC_REQUEST => self.handle_generic_data(packet, header.sub_type).await,
             TURTLE_SUB_TYPE_FILE_CRC | TURTLE_SUB_TYPE_FILE_CRC_REQUEST => {
                 debug!("{} should not be used (sent by {})", header.sub_type, packet.peer_id);
             }
@@ -262,6 +288,8 @@ impl Turtle {
                 Some(Client::GxsTunnel)
             } else if self.grouter.handle_tunnel_request(&hash) {
                 Some(Client::GRouter)
+            } else if ft_turtle::is_ours(&hash) {
+                Some(Client::Files)
             } else {
                 None
             };
@@ -282,10 +310,11 @@ impl Turtle {
                     },
                 );
                 self.virtual_peers.insert(vpid, tunnel_id);
-                info!("tunnel {tunnel_id:08x} to one of our identities opened ({client:?})");
+                info!("tunnel {tunnel_id:08x} for one of our identities or files opened ({client:?})");
                 match client {
                     Client::GxsTunnel => self.gxs.add_virtual_peer(hash, vpid, false).await,
                     Client::GRouter => self.grouter.add_virtual_peer(hash, vpid, false),
+                    Client::Files => ft_turtle::event(FtEvent::Source { enc_hash: hash, vpid, client_side: false }),
                 }
                 self.run_actions().await;
                 return;
@@ -371,6 +400,7 @@ impl Turtle {
                 match client {
                     Client::GxsTunnel => self.gxs.add_virtual_peer(hash, vpid, true).await,
                     Client::GRouter => self.grouter.add_virtual_peer(hash, vpid, true),
+                    Client::Files => ft_turtle::event(FtEvent::Source { enc_hash: hash, vpid, client_side: true }),
                 }
                 self.run_actions().await;
             }
@@ -378,8 +408,11 @@ impl Turtle {
     }
 
     /// p3turtle::routeGenericTunnelItem(): generic data (0x0a) and fast data (0x16),
-    /// both `u32 tunnel id, u32 size, data`
-    async fn handle_generic_data(&mut self, mut packet: Packet, fast: bool) {
+    /// both `u32 tunnel id, u32 size, data`; the old file items (also starting with the
+    /// tunnel id) are only passed on
+    async fn handle_generic_data(&mut self, mut packet: Packet, sub_type: u8) {
+        let fast = sub_type == TURTLE_SUB_TYPE_GENERIC_FAST_DATA;
+        let generic = fast || sub_type == TURTLE_SUB_TYPE_GENERIC_DATA;
         let p = &packet.payload;
         if p.len() < 8 {
             return;
@@ -406,12 +439,21 @@ impl Turtle {
                 let _ = self.core_tx.send(Intercom::Send(packet));
             }
             End::Own => {
+                if !generic {
+                    return debug!("unencrypted file item {sub_type:#x} for tunnel {tunnel_id:08x}, dropped");
+                }
                 let size = u32::from_be_bytes([p[4], p[5], p[6], p[7]]) as usize;
                 let Some(data) = p.get(8..8 + size).map(|d| d.to_vec()) else { return };
                 let Some(vpid) = tunnel.vpid else { return };
                 match tunnel.client {
                     Some(Client::GxsTunnel) => self.gxs.receive_turtle_data(vpid, &data, fast).await,
                     Some(Client::GRouter) => self.grouter.receive_turtle_data(vpid, &data).await,
+                    Some(Client::Files) => {
+                        if let Some(enc_hash) = tunnel.hash {
+                            let client_side = tunnel.src == End::Own;
+                            ft_turtle::event(FtEvent::Data { vpid, enc_hash, client_side, data });
+                        }
+                    }
                     None => {}
                 }
                 self.run_actions().await;
@@ -498,9 +540,11 @@ impl Turtle {
             .monitored
             .iter()
             .filter(|(_, h)| {
+                let since = |d: Duration| h.last_digg.map(|t| t.elapsed() >= d).unwrap_or(true);
                 h.force
-                    || (h.tunnels.is_empty()
-                        && h.last_digg.map(|t| t.elapsed() >= EMPTY_TUNNELS_DIGGING_TIME).unwrap_or(true))
+                    || (h.tunnels.is_empty() && since(EMPTY_TUNNELS_DIGGING_TIME))
+                    // downloads look for more sources now and then
+                    || (h.client == Client::Files && since(REGULAR_TUNNEL_DIGGING_TIME))
             })
             .min_by_key(|(_, h)| h.last_digg)
             .map(|(hash, _)| *hash);
@@ -517,6 +561,7 @@ impl Turtle {
             match (t.client, t.hash) {
                 (Some(Client::GxsTunnel), _) => self.gxs.remove_virtual_peer(&vpid),
                 (Some(Client::GRouter), Some(hash)) => self.grouter.remove_virtual_peer(&hash, &vpid),
+                (Some(Client::Files), _) => ft_turtle::event(FtEvent::SourceGone { vpid }),
                 _ => {}
             }
         }
@@ -530,6 +575,7 @@ impl Turtle {
     /// p3turtle::autoWash(): old requests and unused tunnels
     fn auto_wash(&mut self) {
         self.requests.retain(|_, r| r.time.elapsed() < TUNNEL_REQUESTS_LIFE_TIME);
+        self.searches.retain(|_, r| r.time.elapsed() < SEARCH_REQUESTS_LIFE_TIME);
         let connected: HashSet<Arc<SslId>> = self.connected_peers().into_iter().collect();
         let old: Vec<u32> = self
             .tunnels
@@ -543,6 +589,139 @@ impl Turtle {
         for id in old {
             trace!("closing tunnel {id:08x}");
             self.close_tunnel(id);
+        }
+    }
+
+    /// What the file transfer asks for.
+    fn handle_ft_cmd(&mut self, cmd: FtCmd) {
+        match cmd {
+            FtCmd::Monitor(hash) => {
+                self.monitored.entry(hash).or_insert(HashInfo {
+                    tunnels: vec![],
+                    last_request: 0,
+                    last_digg: None,
+                    force: false,
+                    client: Client::Files,
+                });
+            }
+            FtCmd::StopMonitor(hash) => {
+                if let Some(info) = self.monitored.remove(&hash) {
+                    for t in info.tunnels {
+                        self.close_tunnel(t);
+                    }
+                }
+            }
+            FtCmd::Send { vpid, data } => self.send_data(&vpid, data, false),
+            FtCmd::Search { request_id, sub_type, payload } => {
+                // p3turtle::turtleSearch(): like a request from us
+                self.searches.insert(
+                    request_id,
+                    SearchRequest { origin: End::Own, time: Instant::now(), result_count: 0, max_hits: ft_turtle::MAX_HITS_FILES },
+                );
+                if let Some((_, depth, depth_at)) = ft_turtle::search_request_header(sub_type, &payload) {
+                    let sent = self.forward_search(sub_type, &payload, request_id, depth, depth_at, &End::Own);
+                    info!("search {request_id:08x} sent to {sent} friends");
+                }
+            }
+        }
+    }
+
+    /// p3turtle::handleSearchRequest()
+    fn handle_search_request(&mut self, sub_type: u8, packet: Packet) {
+        let p = &packet.payload;
+        let peer = packet.peer_id.clone();
+        if p.len() + 8 > MAX_SEARCH_REQ_SIZE {
+            return debug!("search request of {} bytes from {peer}, dropped", p.len() + 8);
+        }
+        let header = if sub_type == TURTLE_SUB_TYPE_GENERIC_SEARCH_REQUEST {
+            (|| Some((ft_turtle::be_u32(p, 0)?, u16::from_be_bytes(p.get(4..6)?.try_into().ok()?), 4)))()
+        } else {
+            ft_turtle::search_request_header(sub_type, p)
+        };
+        let Some((request_id, depth, depth_at)) = header else {
+            return debug!("broken search request from {peer}");
+        };
+        if self.searches.len() > MAX_ALLOWED_SR_IN_CACHE {
+            return warn!("more than {MAX_ALLOWED_SR_IN_CACHE} search requests in cache, {peer} is probably flooding");
+        }
+        if self.searches.contains_key(&request_id) {
+            return; // relayed by several friends
+        }
+        // our files (folders shared for anonymous search)
+        let mut result_count = 0;
+        let mut max_hits = MAX_HITS_DEFAULT;
+        if sub_type != TURTLE_SUB_TYPE_GENERIC_SEARCH_REQUEST {
+            max_hits = ft_turtle::MAX_HITS_FILES;
+            let hits = ft_turtle::local_search(sub_type, p);
+            if !hits.is_empty() {
+                debug!("search {request_id:08x} from {peer}: {} of our files match", hits.len());
+            }
+            result_count = hits.len() as u32;
+            for item in ft_turtle::result_items(request_id, &hits) {
+                self.send(TURTLE_SUB_TYPE_FT_SEARCH_RESULT, item, peer.clone());
+            }
+        }
+        let origin = End::Peer(peer);
+        self.searches.insert(request_id, SearchRequest { origin: origin.clone(), time: Instant::now(), result_count, max_hits });
+        if result_count >= max_hits {
+            return;
+        }
+        let payload = p.clone();
+        self.forward_search(sub_type, &payload, request_id, depth, depth_at, &origin);
+    }
+
+    /// passes a search on to the other friends (depth + 1, with RetroShare's random
+    /// exceptions against depth sniffing)
+    fn forward_search(&mut self, sub_type: u8, p: &[u8], request_id: u32, depth: u16, depth_at: usize, origin: &End) -> usize {
+        let random_bypass = depth >= MAX_DEPTH && ((self.random_bias ^ request_id) & 0x7) == 2;
+        let random_dshift = depth == 1 && ((self.random_bias ^ request_id) & 0x7) == 6;
+        if depth >= MAX_DEPTH && !random_bypass {
+            return 0;
+        }
+        let mut fwd = p.to_vec();
+        let new_depth = if random_dshift { depth } else { depth + 1 };
+        fwd[depth_at..depth_at + 2].copy_from_slice(&new_depth.to_be_bytes());
+        let mut sent = 0;
+        for peer in self.connected_peers() {
+            if End::Peer(peer.clone()) == *origin {
+                continue;
+            }
+            self.send(sub_type, fwd.clone(), peer);
+            sent += 1;
+        }
+        sent
+    }
+
+    /// p3turtle::handleSearchResult()
+    fn handle_search_result(&mut self, sub_type: u8, packet: Packet) {
+        let p = &packet.payload;
+        let Some(request_id) = ft_turtle::be_u32(p, 0) else { return };
+        let Some(req) = self.searches.get_mut(&request_id) else {
+            return trace!("search result for unknown request {request_id:08x}");
+        };
+        if req.time.elapsed() > SEARCH_REQUESTS_RESULT_TIME {
+            return trace!("search result for {request_id:08x} came too late");
+        }
+        match req.origin.clone() {
+            End::Own => {
+                if sub_type != TURTLE_SUB_TYPE_FT_SEARCH_RESULT {
+                    return;
+                }
+                let Some((_, hits)) = ft_turtle::parse_results(p) else {
+                    return debug!("broken search result from {}", packet.peer_id);
+                };
+                req.result_count += hits.len() as u32;
+                if let Some(mut f) = crate::files::files() {
+                    f.add_search_results(request_id, hits.into_iter().map(|h| (h.name, h.size, h.hash)).collect());
+                }
+            }
+            End::Peer(origin) => {
+                if req.result_count >= req.max_hits {
+                    return;
+                }
+                req.result_count += ft_turtle::result_count(sub_type, p);
+                self.send(sub_type, p.clone(), origin);
+            }
         }
     }
 
@@ -598,6 +777,11 @@ impl Service for Turtle {
                         if let Some(cmd) = cmd {
                             self.grouter.handle_cmd(cmd).await;
                             self.run_actions().await;
+                        }
+                    }
+                    cmd = self.ft_rx.recv() => {
+                        if let Some(cmd) = cmd {
+                            self.handle_ft_cmd(cmd);
                         }
                     }
                     packet = self.grouter_packets.recv() => {

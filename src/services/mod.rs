@@ -6,6 +6,7 @@ pub mod reputation;
 pub mod discovery;
 pub mod file_lists;
 pub mod file_transfer;
+pub mod ft_turtle;
 pub mod gxs_channels;
 pub mod grouter;
 pub mod gxs_posted;

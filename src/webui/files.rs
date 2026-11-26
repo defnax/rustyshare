@@ -281,7 +281,7 @@ pub async fn transfers(state: web::Data<Arc<DataCore>>) -> Result<impl Responder
             let done = if d.state == files::DL_COMPLETE { d.size } else { d.done_bytes() };
             json!({
                 "hash": d.hash, "name": d.name, "size": d.size, "done": done,
-                "rate": d.rate(), "state": d.state, "added": d.added, "completed": d.completed,
+                "rate": d.rate(), "state": d.state, "added": d.added, "completed": d.completed, "tunnels": d.runtime.tunnels,
                 "path": d.path, "error": d.error,
                 "sources": d.sources.iter().map(|s| json!({ "id": s, "name": names.get(s).cloned().unwrap_or_default() })).collect::<Vec<_>>(),
                 "chunks": d.chunks(), "chunks_done": (0..d.chunks()).filter(|c| d.is_done(*c)).count(),
@@ -294,7 +294,8 @@ pub async fn transfers(state: web::Data<Arc<DataCore>>) -> Result<impl Responder
         .map(|u| {
             json!({
                 "hash": u.hash, "name": u.name, "size": u.size, "sent": u.sent, "rate": u.rate(), "last": u.last,
-                "peer": u.peer, "peer_name": names.get(&u.peer).cloned().unwrap_or_default(),
+                "peer": u.peer,
+                "peer_name": if u.peer.starts_with("t:") { "anonymous tunnel".to_owned() } else { names.get(&u.peer).cloned().unwrap_or_default() },
             })
         })
         .collect();
@@ -568,6 +569,74 @@ pub async fn attach(query: web::Query<AttachQuery>, mut payload: web::Payload) -
     Ok(web::Json(json!({ "retval": true, "name": name, "size": size, "hash": hash })))
 }
 
+#[derive(Deserialize)]
+pub struct TurtleSearchIn {
+    q: String,
+}
+
+/// An anonymous search through the friends' network (rsFiles::turtleSearch()): one word
+/// as a string search, several as "name contains all words", like RetroShare's search.
+#[post("/rustyshareTurtleSearch")]
+pub async fn turtle_search(params: web::Json<TurtleSearchIn>) -> Result<impl Responder> {
+    let fail = |e: &str| Ok(web::Json(json!({ "retval": false, "errorMessage": e })));
+    let q = params.q.trim().to_owned();
+    if q.chars().count() < 3 {
+        return fail("enter at least 3 characters");
+    }
+    let words: Vec<String> = q.split_whitespace().map(|w| w.to_owned()).collect();
+    let id = {
+        use nanorand::Rng;
+        nanorand::WyRand::new().generate::<u32>()
+    };
+    let (sub_type, payload) = crate::services::ft_turtle::search_request(id, &words);
+    if payload.len() + 8 > 200 {
+        return fail("the search is too long");
+    }
+    if let Some(mut f) = files::files() {
+        f.new_search(id, &q);
+    }
+    if !crate::services::ft_turtle::command(crate::services::ft_turtle::FtCmd::Search { request_id: id, sub_type, payload }) {
+        return fail("the turtle router isn't running");
+    }
+    Ok(web::Json(json!({ "retval": true, "id": id })))
+}
+
+#[derive(Deserialize)]
+pub struct SearchIdIn {
+    id: u32,
+}
+
+/// the results of one of our anonymous searches, most named files first
+#[post("/rustyshareTurtleResults")]
+pub async fn turtle_results(params: web::Json<SearchIdIn>) -> Result<impl Responder> {
+    let Some(f) = files::files() else { return Ok(ok(false)) };
+    let Some(s) = f.searches.iter().find(|s| s.id == params.id) else { return Ok(ok(false)) };
+    let mut results: Vec<Value> = s
+        .results
+        .iter()
+        .map(|(hash, r)| {
+            let dl = f.downloads.get(hash).map(|d| d.state);
+            let local = parse_hash(hash).map(|h| f.local.files.contains_key(&h)).unwrap_or(false);
+            json!({ "hash": hash, "name": r.name, "size": r.size, "sources": r.sources, "download": dl, "own": local })
+        })
+        .collect();
+    results.sort_by(|a, b| b["sources"].as_u64().cmp(&a["sources"].as_u64()).then(a["name"].as_str().cmp(&b["name"].as_str())));
+    Ok(web::Json(json!({ "retval": true, "id": s.id, "query": s.query, "started": s.started, "results": results })))
+}
+
+/// our recent anonymous searches
+#[post("/rustyshareTurtleSearches")]
+pub async fn turtle_searches() -> Result<impl Responder> {
+    let Some(f) = files::files() else { return Ok(ok(false)) };
+    let list: Vec<Value> = f
+        .searches
+        .iter()
+        .rev()
+        .map(|s| json!({ "id": s.id, "query": s.query, "started": s.started, "count": s.results.len() }))
+        .collect();
+    Ok(web::Json(json!({ "retval": true, "searches": list })))
+}
+
 pub fn get_entry_points() -> actix_web::Scope {
     web::scope("/rsFiles")
         .service(get_shared_directories)
@@ -591,4 +660,7 @@ pub fn get_entry_points() -> actix_web::Scope {
         .service(download_dir)
         .service(browse_local)
         .service(attach)
+        .service(turtle_search)
+        .service(turtle_results)
+        .service(turtle_searches)
 }

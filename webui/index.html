@@ -559,7 +559,11 @@ button.link { border: 0; background: none; color: var(--accent); font: inherit; 
 .joinPick .av { width: 32px; height: 32px; }
 
 /* files */
-#fileTabs { min-width: 330px; }
+#fileTabs { min-width: 420px; }
+.tsRecent { display: flex; flex-wrap: wrap; gap: 6px; }
+.tsRecent button { border: 1px solid var(--line); background: var(--code); color: var(--text); border-radius: 14px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.tsRecent button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.tsRecent small { color: var(--muted); }
 .cardHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
 .cardHead h3 { margin: 0; }
 .ftTable { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -926,7 +930,7 @@ button.link { border: 0; background: none; color: var(--accent); font: inherit; 
           <h2>Files</h2>
           <p class="lead">Share folders with your friends, browse their files and download them.</p>
         </div>
-        <div class="seg" id="fileTabs"><button data-ft="transfers">Transfers</button><button data-ft="friends">Friends' files</button><button data-ft="mine">My files</button></div>
+        <div class="seg" id="fileTabs"><button data-ft="transfers">Transfers</button><button data-ft="search">Search</button><button data-ft="friends">Friends' files</button><button data-ft="mine">My files</button></div>
       </div>
       <dialog id="folderDialog">
         <h3 id="fdTitle">Choose a folder</h3>
@@ -945,6 +949,14 @@ button.link { border: 0; background: none; color: var(--accent); font: inherit; 
           <h3>Uploads</h3>
           <div id="ftUploads"></div>
         </div>
+      </div>
+      <div id="ftSearch" class="ftPane" hidden>
+        <div class="card">
+          <div class="row" style="margin-top:0"><input id="tsQuery" placeholder="Search files in the whole network (anonymous)"><button class="btn" id="tsGo">Search</button></div>
+          <p class="note">The search travels from friend to friend, up to 6 steps. Results come from folders their owners share for anonymous search; you download them through encrypted tunnels, without learning who has them (and they don't learn who you are).</p>
+          <div class="tsRecent" id="tsRecent"></div>
+        </div>
+        <div class="card" id="tsResults"><p class="empty">Search results show up here.</p></div>
       </div>
       <div id="ftFriends" class="ftPane" hidden>
         <div class="friendsView">
@@ -3917,7 +3929,7 @@ function showFilesTab(t) {
   FT.tab = t;
   try { localStorage.setItem("rustyshare.filesTab", t); } catch (e) {}
   document.querySelectorAll("#fileTabs button").forEach((b) => b.classList.toggle("on", b.dataset.ft === t));
-  $("ftTransfers").hidden = t !== "transfers"; $("ftFriends").hidden = t !== "friends"; $("ftMine").hidden = t !== "mine";
+  $("ftTransfers").hidden = t !== "transfers"; $("ftFriends").hidden = t !== "friends"; $("ftMine").hidden = t !== "mine"; $("ftSearch").hidden = t !== "search";
   refreshFiles();
 }
 document.querySelectorAll("#fileTabs button").forEach((b) => b.onclick = () => showFilesTab(b.dataset.ft));
@@ -3928,6 +3940,7 @@ function openFiles() {
 }
 function refreshFiles(auto) {
   if (FT.tab === "transfers") loadTransfers();
+  else if (FT.tab === "search") { if (!auto) loadTurtleSearches(); if (FT.search_id) loadTurtleResults(); }
   else if (FT.tab === "friends") { loadFriendLists(); if (!auto || !FT.search) renderFriendDir(auto); }
   else if (FT.tab === "mine") { if (!auto) { loadShared(); renderOwnDir(); } else loadShareStatus(); }
 }
@@ -3949,7 +3962,8 @@ async function loadTransfers() {
   $("ftDownloads").innerHTML = dl.length ? "<table class='ftTable'><thead><tr><th>Name</th><th class='num'>Size</th><th>Progress</th><th class='num'>Speed</th><th>Status</th><th>From</th><th></th></tr></thead><tbody>" +
     dl.map((d) => "<tr><td><div class='ftName'><span class='ic'>" + fileIcon(d.name) + "</span><span title='" + esc(d.path || d.hash) + "'>" + esc(d.name) + "</span></div></td>" +
       "<td class='num'>" + fmtBytes(d.size) + "</td><td>" + progBar(d.done, d.size) + "</td><td class='num'>" + fmtRate(d.rate) + "</td><td>" + ftState(d) + "</td>" +
-      "<td>" + d.sources.map((s) => esc(s.name || s.id.slice(0, 8))).join(", ") + "</td><td class='act'>" +
+      "<td>" + [...d.sources.map((s) => esc(s.name || s.id.slice(0, 8))), ...(d.tunnels ? ["<span title='Sources found through anonymous tunnels'>🕶 " + d.tunnels + " anonymous</span>"] : [])].join(", ") +
+      (d.state !== 3 && d.state !== 1 && !d.sources.length && !d.tunnels ? "<span class='note'>searching tunnels…</span>" : "") + "</td><td class='act'>" +
       (d.state === 3 ? "<button class='iconBtn' data-dlpath='" + esc(d.path) + "' title='Copy where it is'>📋</button>" :
         (d.state === 1 ? "<button class='iconBtn' data-dlctl='start' data-h='" + d.hash + "' title='Resume'>▶</button>" :
           "<button class='iconBtn' data-dlctl='pause' data-h='" + d.hash + "' title='Pause'>⏸</button>")) +
@@ -4055,6 +4069,45 @@ $("ffSearch").oninput = () => {
   }, 300);
 };
 
+// anonymous search (turtle)
+async function loadTurtleSearches() {
+  const r = await api("/rsFiles/rustyshareTurtleSearches").catch(() => null);
+  const list = (r && r.searches) || [];
+  $("tsRecent").innerHTML = list.map((x) => "<button data-ts='" + x.id + "' class='" + (x.id === FT.search_id ? "on" : "") + "'>" + esc(x.query) + " <small>" + x.count + "</small></button>").join("");
+  $("tsRecent").querySelectorAll("[data-ts]").forEach((b) => b.onclick = () => { FT.search_id = +b.dataset.ts; loadTurtleSearches(); loadTurtleResults(); });
+}
+async function loadTurtleResults() {
+  const r = await api("/rsFiles/rustyshareTurtleResults", { id: FT.search_id }).catch(() => null);
+  if (!r || !r.retval) return;
+  const age = Date.now() / 1000 - r.started;
+  const res = r.results;
+  $("tsResults").innerHTML = "<div class='crumbs'><b>" + esc(r.query) + "</b><span class='sep'>·</span><span class='note'>" + res.length + " files" +
+    (age < 25 ? " · searching…" : "") + "</span></div>" +
+    (res.length ? "<table class='ftTable'><thead><tr><th>Name</th><th class='num'>Size</th><th class='num' title='How many answers named this file'>Sources</th><th></th></tr></thead><tbody>" +
+      res.map((f) => "<tr><td><div class='ftName'><span class='ic'>" + fileIcon(f.name) + "</span>" + esc(f.name) + "</div></td><td class='num'>" + fmtBytes(f.size) + "</td><td class='num'>" + f.sources + "</td><td class='act'>" +
+        (f.own ? "<span class='ftState ok'>You have it</span>" : f.download === 3 ? "<span class='ftState ok'>Downloaded</span>" : f.download != null ? "<span class='ftState'>Downloading</span>" :
+          "<button class='btn ghost' data-tsget='" + esc(f.hash) + "'>Download</button>") + "</td></tr>").join("") + "</tbody></table>"
+      : "<p class='empty'>" + (age < 25 ? "Waiting for answers…" : "Nothing found.") + "</p>");
+  $("tsResults").querySelectorAll("[data-tsget]").forEach((b) => b.onclick = async () => {
+    const f = res.find((x) => x.hash === b.dataset.tsget);
+    b.disabled = true;
+    const ok = await api("/rsFiles/FileRequest", { fileName: f.name, hash: f.hash, size: f.size, destPath: "", flags: 0, srcIds: [] }).catch(() => null);
+    b.outerHTML = ok && ok.retval ? "<span class='ftState'>Queued · see Transfers</span>" : "<span class='ftState bad'>can't download</span>";
+  });
+}
+async function turtleSearch() {
+  const q = $("tsQuery").value.trim();
+  if (q.length < 3) { $("tsResults").innerHTML = "<p class='empty'>Enter at least 3 characters.</p>"; return; }
+  $("tsGo").disabled = true;
+  const r = await api("/rsFiles/rustyshareTurtleSearch", { q }).catch(() => null);
+  $("tsGo").disabled = false;
+  if (!r || !r.retval) { $("tsResults").innerHTML = "<p class='empty'>" + esc((r && r.errorMessage) || "The search could not be sent.") + "</p>"; return; }
+  FT.search_id = r.id;
+  loadTurtleSearches(); loadTurtleResults();
+}
+$("tsGo").onclick = turtleSearch;
+$("tsQuery").onkeydown = (e) => { if (e.key === "Enter") turtleSearch(); };
+
 // my files
 async function loadShareStatus() {
   const r = await api("/rsFiles/rustyshareStatus").catch(() => null);
@@ -4069,7 +4122,10 @@ async function loadShared() {
   const dirs = (r && r.dirs) || [];
   $("shList").innerHTML = dirs.length ? "<table class='ftTable'><thead><tr><th>Folder</th><th>Name friends see</th><th>Shared with</th><th></th></tr></thead><tbody>" +
     dirs.map((d, i) => "<tr><td class='mono'>" + esc(d.filename) + "</td><td><input class='shName' data-shname='" + i + "' value='" + esc(d.virtualname) + "'></td>" +
-      "<td class='shFlags'><label title='Friends can browse this folder and download from it'><input type='checkbox' data-shflag='" + i + "' data-bit='" + DIR_BROWSABLE + "'" + (d.shareflags & DIR_BROWSABLE ? " checked" : "") + "> Friends</label></td>" +
+      "<td class='shFlags'>" + [[DIR_BROWSABLE, "Friends", "Friends can browse this folder and download from it"],
+        [DIR_ANON_SEARCH, "Anonymous search", "Anyone in the network can find these files by searching (without knowing it's you)"],
+        [DIR_ANON_DOWNLOAD, "Anonymous download", "Anyone can download these files through encrypted tunnels, if they know the file (search, link)"]]
+        .map(([bit, label, tip]) => "<label title='" + tip + "'><input type='checkbox' data-shflag='" + i + "' data-bit='" + bit + "'" + (d.shareflags & bit ? " checked" : "") + "> " + label + "</label>").join("") + "</td>" +
       "<td class='act'><button class='iconBtn' data-shrm='" + i + "' title='Stop sharing'>✕</button></td></tr>").join("") + "</tbody></table>"
     : "<p class='empty'>You don't share any folder yet.</p>";
   const save = async (i, patch) => {
@@ -4130,9 +4186,13 @@ $("fdOk").onclick = async () => {
   if (err) setMsg($("fdMsg"), err, false); else $("folderDialog").close();
 };
 $("shAdd").onclick = () => chooseFolder("Share a folder", "",
-  "<label class='note' style='display:flex;gap:6px;align-items:center'><input type='checkbox' id='fdBrowsable' checked style='width:auto;margin:0'> Friends can browse it and download from it</label>",
+  "<div class='shFlags' style='display:flex;flex-direction:column;gap:4px'>" +
+    "<label><input type='checkbox' id='fdBrowsable' checked> Friends can browse it and download from it</label>" +
+    "<label><input type='checkbox' id='fdAnonSearch' checked> Anyone can find its files by anonymous search</label>" +
+    "<label><input type='checkbox' id='fdAnonDl' checked> Anyone can download its files through anonymous tunnels</label></div>",
   async (p) => {
-    const r = await api("/rsFiles/addSharedDirectory", { dir: { filename: p, virtualname: "", shareflags: $("fdBrowsable").checked ? DIR_BROWSABLE : 0 } }).catch(() => null);
+    const flags = ($("fdBrowsable").checked ? DIR_BROWSABLE : 0) | ($("fdAnonSearch").checked ? DIR_ANON_SEARCH : 0) | ($("fdAnonDl").checked ? DIR_ANON_DOWNLOAD : 0);
+    const r = await api("/rsFiles/addSharedDirectory", { dir: { filename: p, virtualname: "", shareflags: flags } }).catch(() => null);
     if (!r || !r.retval) return (r && r.errorMessage) || "Can't share this folder";
     loadShared(); setTimeout(renderOwnDir, 1500);
   });
