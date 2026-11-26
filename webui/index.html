@@ -571,6 +571,9 @@ button.link { border: 0; background: none; color: var(--accent); font: inherit; 
 .ftSplit::after { content: ""; position: absolute; left: 50%; top: 4px; width: 46px; height: 4px; margin-left: -23px; border-radius: 2px; background: var(--line); }
 .ftSplit:hover::after, .ftSplit.drag::after { background: var(--accent); }
 body.rowDrag { cursor: row-resize; user-select: none; }
+.ldList { margin-top: 10px; max-height: 260px; overflow: auto; }
+.ldList .chatFile { margin: 4px 0; }
+#linkDialog textarea { width: 100%; font-family: var(--mono, monospace); font-size: 12.5px; resize: vertical; }
 .tsRecent { display: flex; flex-wrap: wrap; gap: 6px; }
 .tsRecent button { border: 1px solid var(--line); background: var(--code); color: var(--text); border-radius: 14px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
 .tsRecent button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
@@ -936,6 +939,13 @@ body.rowDrag { cursor: row-resize; user-select: none; }
     </section>
 
     <section id="files">
+      <dialog id="linkDialog" class="wideDialog">
+        <h3>Download from links</h3>
+        <p class="note" style="margin-top:0">Paste one or more RetroShare file links (<code>retroshare://file?…</code>). They are downloaded from friends who have the file, and through anonymous tunnels from anyone else.</p>
+        <textarea id="ldText" rows="5" placeholder="retroshare://file?name=…&amp;size=…&amp;hash=…"></textarea>
+        <div id="ldList" class="ldList"></div>
+        <div class="row dlgButtons"><button class="btn ghost" id="ldCancel">Close</button><button class="btn" id="ldGo" disabled>Download</button></div>
+      </dialog>
       <div class="pageHead">
         <div>
           <h2>Files</h2>
@@ -953,7 +963,7 @@ body.rowDrag { cursor: row-resize; user-select: none; }
       </dialog>
       <div id="ftTransfers" class="ftPane">
         <div class="card ftBox" id="ftDlBox">
-          <div class="cardHead"><h3>Downloads</h3><button class="btn ghost" id="ftClear">Clear finished</button></div>
+          <div class="cardHead"><h3>Downloads</h3><div class="row" style="margin:0;gap:8px"><button class="btn ghost" id="ftPaste" title="Download from retroshare://file links">Paste links</button><button class="btn ghost" id="ftClear">Clear finished</button></div></div>
           <div class="ftScroll" id="ftDownloads"></div>
         </div>
         <div class="ftSplit" id="ftSplit" title="Drag to resize"></div>
@@ -3712,26 +3722,45 @@ const attach = { chat: { imgs: [], files: [] }, pm: { imgs: [], files: [] }, mai
 const attachInput = { chat: "chatInput", pm: "pmInput", mail: "mailBody" };
 // the text of a message without the file links (they get their own line)
 const msgText = (html) => {
-  if (!/retroshare:\/\/file/i.test(html || "")) return plain(html);
+  if (!/retroshare:\/\/(file|extra)/i.test(html || "")) return plain(html);
   const doc = new DOMParser().parseFromString(html, "text/html");
-  doc.querySelectorAll('a[href^="retroshare://file"]').forEach((a) => a.remove());
-  return plain(doc.body.innerHTML).replace(/\(\s*[\d.,]+\s*[kMGT]?B\s*\)/g, "").trim();
+  doc.querySelectorAll('a[href^="retroshare://file"], a[href^="retroshare://extra"]').forEach((a) => a.remove());
+  return plain(doc.body.innerHTML).replace(FILE_LINK_RE, "").replace(/\(\s*[\d.,]+\s*[kMGT]?B\s*\)/g, "").trim();
 };
 // retroshare://file?name=..&size=..&hash=.. links in a message (RetroShareLink::createFile())
 const chatFiles = (html) => {
-  if (!html || !/retroshare:\/\/file/i.test(html)) return [];
+  if (!html || !/retroshare:\/\/(file|extra)/i.test(html)) return [];
   const doc = new DOMParser().parseFromString(html, "text/html");
-  return [...doc.querySelectorAll('a[href^="retroshare://file"]')].map((a) => parseFileLink(a.getAttribute("href"))).filter(Boolean);
+  const hrefs = [...doc.querySelectorAll("a[href]")].map((a) => a.getAttribute("href")).join(" ");
+  return fileLinksIn(hrefs + " " + doc.body.textContent);
 };
+// retroshare://file?name&size&hash and retroshare://extra?name&size&hash&src (RetroShareLink)
+const FILE_LINK_RE = /retroshare:\/\/(?:file|extra)\?[^\s"'<>]+/gi;
 function parseFileLink(href) {
   try {
-    const q = new URLSearchParams(String(href).replace(/^retroshare:\/\/file\??/i, ""));
-    const hash = (q.get("hash") || "").toLowerCase();
-    if (!/^[0-9a-f]{40}$/.test(hash)) return null;
-    return { name: q.get("name") || hash, size: Number(q.get("size") || 0), hash };
+    const m = /^retroshare:\/\/(file|extra)\??(.*)$/i.exec(String(href).trim());
+    if (!m) return null;
+    const q = new URLSearchParams(m[2].replace(/&amp;/g, "&"));
+    const hash = (q.get("hash") || "").slice(0, 40).toLowerCase();
+    const size = Number(q.get("size") || 0);
+    if (!/^[0-9a-f]{40}$/.test(hash) || !Number.isFinite(size)) return null;
+    const f = { name: (q.get("name") || hash).replace(/[\/\\"*:?<>|]/g, "_"), size, hash };
+    const src = (q.get("src") || "").toLowerCase();
+    if (m[1].toLowerCase() === "extra" && /^[0-9a-f]{32}$/.test(src)) f.src = src;
+    return f;
   } catch (e) { return null; }
 }
+// all file links in a text (bare or in <a href>), once per file
+function fileLinksIn(text) {
+  const seen = new Set(), out = [];
+  for (const l of String(text || "").match(FILE_LINK_RE) || []) {
+    const f = parseFileLink(l);
+    if (f && !seen.has(f.hash)) { seen.add(f.hash); out.push(f); }
+  }
+  return out;
+}
 const fileLink = (f) => "retroshare://file?name=" + encodeURIComponent(f.name) + "&size=" + f.size + "&hash=" + f.hash;
+const linkBtn = (f) => "<button class='iconBtn' title='Copy the RetroShare link of this file' data-flink='" + esc(JSON.stringify({ name: f.name, size: f.size, hash: f.hash })) + "'>🔗</button>";
 // the HTML RetroShare sends: text, embedded pictures, file links (RetroShareLink::toHtmlSize())
 function composeMsg(text, att) {
   if (!att.imgs.length && !att.files.length) return text;
@@ -3749,12 +3778,12 @@ function fileDownloadBtn(f, src) {
 }
 const chatFileHtml = (m) => (m.files || []).map((f) => "<div class='chatFile'><span>" + fileIcon(f.name) + "</span><span class='nm'>" + esc(f.name) + "</span><small>" + fmtBytes(f.size) + "</small>" +
   (m.me ? "" : fileDownloadBtn(f, m.src)) + "</div>").join("");
-// downloading from a message: from the friend who sent it, else from friends who are online
-// (anonymous downloads through tunnels come with the next step of file sharing)
+// downloading from a message or link: from the friend who sent it and friends who are online;
+// rustyshare also looks for the file through anonymous tunnels (like RetroShare)
 async function downloadFile(f, src) {
   const online = (state.friends || []).filter((x) => x.online).map((x) => x.id);
+  src = src || f.src || "";
   const srcIds = src ? [src, ...online.filter((x) => x !== src)] : online;
-  if (!srcIds.length) { alert("No friend is online to download " + f.name + " from."); return false; }
   const r = await api("/rsFiles/FileRequest", { fileName: f.name, hash: f.hash, size: f.size, destPath: "", flags: 0, srcIds }).catch(() => null);
   if (r && r.retval) ftKnown[f.hash] = { state: 0 };
   return !!(r && r.retval);
@@ -3768,8 +3797,17 @@ document.addEventListener("click", async (e) => {
     b.outerHTML = ok ? "<span class='ftState'>Queued · see Files</span>" : "<span class='ftState bad'>can't download</span>";
     return;
   }
+  // copy a file's link
+  const cl = e.target.closest && e.target.closest("[data-flink]");
+  if (cl) {
+    e.preventDefault(); e.stopPropagation();
+    const f = JSON.parse(cl.dataset.flink), link = fileLink(f);
+    try { await navigator.clipboard.writeText(link); const t = cl.textContent; cl.textContent = "✓"; setTimeout(() => cl.textContent = t, 1200); }
+    catch (err) { prompt("RetroShare link of " + f.name + ":", link); }
+    return;
+  }
   // a file link in a mail or post
-  const a = e.target.closest && e.target.closest('a[href^="retroshare://file"]');
+  const a = e.target.closest && e.target.closest('a[href^="retroshare://file"], a[href^="retroshare://extra"]');
   if (a) {
     e.preventDefault();
     const f = parseFileLink(a.getAttribute("href"));
@@ -3975,7 +4013,7 @@ async function loadTransfers() {
     dl.map((d) => "<tr><td><div class='ftName'><span class='ic'>" + fileIcon(d.name) + "</span><span title='" + esc(d.path || d.hash) + "'>" + esc(d.name) + "</span></div></td>" +
       "<td class='num'>" + fmtBytes(d.size) + "</td><td>" + progBar(d.done, d.size) + "</td><td class='num'>" + fmtRate(d.rate) + "</td><td>" + ftState(d) + "</td>" +
       "<td>" + [...d.sources.map((s) => esc(s.name || s.id.slice(0, 8))), ...(d.tunnels ? ["<span title='Sources found through anonymous tunnels'>🕶 " + d.tunnels + " anonymous</span>"] : [])].join(", ") +
-      (d.state !== 3 && d.state !== 1 && !d.sources.length && !d.tunnels ? "<span class='note'>searching tunnels…</span>" : "") + "</td><td class='act'>" +
+      (d.state !== 3 && d.state !== 1 && !d.sources.length && !d.tunnels ? "<span class='note'>searching tunnels…</span>" : "") + "</td><td class='act'>" + linkBtn(d) +
       (d.state === 3 ? "<button class='iconBtn' data-dlpath='" + esc(d.path) + "' title='Copy where it is'>📋</button>" :
         (d.state === 1 ? "<button class='iconBtn' data-dlctl='start' data-h='" + d.hash + "' title='Resume'>▶</button>" :
           "<button class='iconBtn' data-dlctl='pause' data-h='" + d.hash + "' title='Pause'>⏸</button>")) +
@@ -3998,6 +4036,33 @@ async function loadTransfers() {
       "</td><td class='num'>" + fmtBytes(u.size) + "</td><td class='num'>" + fmtBytes(u.sent) + "</td><td class='num'>" + fmtRate(u.rate) + "</td></tr>").join("") +
     "</tbody></table>" : "<p class='empty'>Nobody downloads from you right now.</p>";
 }
+// paste retroshare://file links (RetroShare: Transfers > "Paste links")
+let ldFiles = [];
+function ldParse() {
+  ldFiles = fileLinksIn($("ldText").value);
+  $("ldList").innerHTML = ldFiles.map((f) => "<div class='chatFile'><span>" + fileIcon(f.name) + "</span><span class='nm'>" + esc(f.name) + "</span><small>" + fmtBytes(f.size) + "</small>" +
+    (ftKnown[f.hash] ? "<span class='ftState'>" + (ftKnown[f.hash].state === 3 ? "already downloaded" : "already downloading") + "</span>" : "") + "</div>").join("") ||
+    ($("ldText").value.trim() ? "<p class='note'>No RetroShare file link found.</p>" : "");
+  $("ldGo").disabled = !ldFiles.some((f) => !ftKnown[f.hash]);
+  $("ldGo").textContent = ldFiles.length > 1 ? "Download " + ldFiles.filter((f) => !ftKnown[f.hash]).length + " files" : "Download";
+}
+$("ftPaste").onclick = async () => {
+  await refreshFtKnown();
+  $("ldText").value = "";
+  try { const t = await navigator.clipboard.readText(); if (/retroshare:\/\/(file|extra)\?/i.test(t)) $("ldText").value = t; } catch (e) {}
+  ldParse(); $("linkDialog").showModal(); $("ldText").focus();
+};
+$("ldText").oninput = ldParse;
+$("ldCancel").onclick = () => $("linkDialog").close();
+$("ldGo").onclick = async () => {
+  $("ldGo").disabled = true;
+  const todo = ldFiles.filter((f) => !ftKnown[f.hash]);
+  let n = 0;
+  for (const f of todo) if (await downloadFile(f, "")) n++;
+  $("linkDialog").close();
+  showFilesTab("transfers");
+  if (n < todo.length) alert((todo.length - n) + " of the files could not be added.");
+};
 $("ftClear").onclick = async () => { await api("/rsFiles/FileClearCompleted"); loadTransfers(); };
 
 // friends' files
@@ -4033,7 +4098,7 @@ async function renderFriendDir(auto) {
     "<tr class='dir' data-ffdir='" + esc(d.hash) + "'><td><div class='ftName'><span class='ic'>📁</span>" + esc(d.name || "…") + "</div></td><td class='num'>" +
     (d.loaded ? d.count + " items" : "") + "</td><td class='act'><button class='btn ghost' data-ffgetdir='" + esc(d.hash) + "' title='Download everything in this folder'>Download</button></td></tr>").join("") +
     r.files.slice().sort((a, b) => a.name.localeCompare(b.name)).map((f) => "<tr><td><div class='ftName'><span class='ic'>" + fileIcon(f.name) + "</span>" + esc(f.name) + "</div></td>" +
-      "<td class='num'>" + fmtBytes(f.size) + "</td><td class='act'>" + fileAction(f) + "</td></tr>").join("");
+      "<td class='num'>" + fmtBytes(f.size) + "</td><td class='act'>" + linkBtn(f) + fileAction(f) + "</td></tr>").join("");
   $("ffDetail").innerHTML = head + (rows ? "<table class='ftTable'><tbody>" + rows + "</tbody></table>" : "<p class='empty'>This folder is empty.</p>");
   bindFriendDir(r.files);
 }
@@ -4075,7 +4140,7 @@ $("ffSearch").oninput = () => {
     $("ffDetail").innerHTML = "<div class='crumbs'><b>Search: " + esc(FT.search) + "</b><span class='sep'>·</span><span class='note'>" + res.length + (res.length >= 500 ? "+" : "") + " found in your friends' lists</span></div>" +
       (res.length ? "<table class='ftTable'><thead><tr><th>Name</th><th>Friend</th><th>Folder</th><th class='num'>Size</th><th></th></tr></thead><tbody>" +
         res.map((f) => "<tr><td><div class='ftName'><span class='ic'>" + fileIcon(f.name) + "</span>" + esc(f.name) + "</div></td><td>" + esc(fname(f.peer)) + "</td><td>" + esc(f.dir_name) +
-          "</td><td class='num'>" + fmtBytes(f.size) + "</td><td class='act'>" + fileAction(f) + "</td></tr>").join("") + "</tbody></table>"
+          "</td><td class='num'>" + fmtBytes(f.size) + "</td><td class='act'>" + linkBtn(f) + fileAction(f) + "</td></tr>").join("") + "</tbody></table>"
         : "<p class='empty'>Nothing found. Only the lists of friends who are online are searched.</p>");
     bindFriendDir(res, (f) => f.peer);
   }, 300);
@@ -4114,7 +4179,7 @@ async function loadTurtleResults() {
   $("tsResults").innerHTML = "<div class='crumbs'><b>" + esc(r.query) + "</b><span class='sep'>·</span><span class='note'>" + res.length + " files" +
     (age < 25 ? " · searching…" : "") + "</span></div>" +
     (res.length ? "<table class='ftTable'><thead><tr><th>Name</th><th class='num'>Size</th><th class='num' title='How many answers named this file'>Sources</th><th></th></tr></thead><tbody>" +
-      res.map((f) => "<tr><td><div class='ftName'><span class='ic'>" + fileIcon(f.name) + "</span>" + esc(f.name) + "</div></td><td class='num'>" + fmtBytes(f.size) + "</td><td class='num'>" + f.sources + "</td><td class='act'>" +
+      res.map((f) => "<tr><td><div class='ftName'><span class='ic'>" + fileIcon(f.name) + "</span>" + esc(f.name) + "</div></td><td class='num'>" + fmtBytes(f.size) + "</td><td class='num'>" + f.sources + "</td><td class='act'>" + linkBtn(f) +
         (f.own ? "<span class='ftState ok'>You have it</span>" : f.download === 3 ? "<span class='ftState ok'>Downloaded</span>" : f.download != null ? "<span class='ftState'>Downloading</span>" :
           "<button class='btn ghost' data-tsget='" + esc(f.hash) + "'>Download</button>") + "</td></tr>").join("") + "</tbody></table>"
       : "<p class='empty'>" + (age < 25 ? "Waiting for answers…" : "Nothing found.") + "</p>");
@@ -4179,8 +4244,8 @@ async function renderOwnDir() {
   if (!r || !r.retval) { FT.ownDir = ""; $("ownBrowse").innerHTML = "<p class='empty'>Nothing shared yet.</p>"; return; }
   const head = crumbs("Shared", r.path, "data-owndir");
   const rows = r.subdirs.map((d) => "<tr class='dir' data-owndir='" + esc(d.hash) + "'><td><div class='ftName'><span class='ic'>📁</span>" + esc(d.name) +
-    (r.path.length === 0 && !(d.flags & DIR_BROWSABLE) ? " <small class='note'>(not shared with friends)</small>" : "") + "</div></td><td class='num'>" + d.count + " items</td></tr>").join("") +
-    r.files.map((f) => "<tr><td><div class='ftName'><span class='ic'>" + fileIcon(f.name) + "</span>" + esc(f.name) + "</div></td><td class='num'>" + fmtBytes(f.size) + "</td></tr>").join("");
+    (r.path.length === 0 && !(d.flags & DIR_BROWSABLE) ? " <small class='note'>(not shared with friends)</small>" : "") + "</div></td><td class='num'>" + d.count + " items</td><td></td></tr>").join("") +
+    r.files.map((f) => "<tr><td><div class='ftName'><span class='ic'>" + fileIcon(f.name) + "</span>" + esc(f.name) + "</div></td><td class='num'>" + fmtBytes(f.size) + "</td><td class='act'>" + linkBtn(f) + "</td></tr>").join("");
   $("ownBrowse").innerHTML = head + (rows ? "<table class='ftTable'><tbody>" + rows + "</tbody></table>" : "<p class='empty'>" + (r.path.length ? "This folder is empty (or still being hashed)." : "Nothing shared yet.") + "</p>");
   document.querySelectorAll("#ownBrowse [data-owndir]").forEach((el) => el.onclick = () => { FT.ownDir = el.dataset.owndir; renderOwnDir(); });
 }
