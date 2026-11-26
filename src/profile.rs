@@ -94,36 +94,57 @@ pub fn create_interactive(base_dir: &Path, keys: &Keyring) -> Option<String> {
     println!();
     println!("{}", "=== Create new location ===".green().bold());
 
-    // existing profile or new one?
+    // existing profile, new one, or one imported from a file (RetroShare: "Import profile")
     let profiles = keys.get_priv_keys();
     let mut existing = None;
-    if !profiles.is_empty() {
-        println!("{}", "Use an existing profile or create a new one:".cyan());
-        for (i, cert) in profiles.iter().enumerate() {
-            let name = cert
-                .userids()
-                .next()
-                .map(|u| u.userid().to_string())
-                .unwrap_or_default();
-            println!(
-                " [{}]: {} ({})",
-                (i + 1).to_string().yellow(),
-                name,
-                cert.keyid().to_hex().dimmed()
-            );
+    println!("{}", "Use an existing profile, create a new one or import one:".cyan());
+    for (i, cert) in profiles.iter().enumerate() {
+        let name = cert
+            .userids()
+            .next()
+            .map(|u| u.userid().to_string())
+            .unwrap_or_default();
+        println!(
+            " [{}]: {} ({})",
+            (i + 1).to_string().yellow(),
+            name,
+            cert.keyid().to_hex().dimmed()
+        );
+    }
+    println!(" [{}]: new profile", "n".yellow());
+    println!(" [{}]: import a profile from a file (.asc, e.g. exported by RetroShare)", "i".yellow());
+    let answer: String = prompt("> ").chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    if answer.eq_ignore_ascii_case("i") {
+        let file = prompt("File: ");
+        // pasted paths often come with quotes (Windows "Copy as path")
+        let file = file.trim().trim_matches('"').trim_matches('\'').to_owned();
+        match import_profile(base_dir, Path::new(&file), keys) {
+            Ok(cert) => existing = Some(cert),
+            Err(err) => {
+                println!("{} {}", "can't import the profile:".red().bold(), err.to_string().red());
+                return None;
+            }
         }
-        println!(" [{}]: new profile", "n".yellow());
-        let answer = prompt("> ");
-        if !answer.eq_ignore_ascii_case("n") {
-            let idx: usize = answer.parse().ok()?;
-            existing = Some(profiles.get(idx.checked_sub(1)?)?.clone());
-        }
+    } else if !answer.eq_ignore_ascii_case("n") {
+        let idx: usize = answer.parse().ok()?;
+        existing = Some(profiles.get(idx.checked_sub(1)?)?.clone());
     }
 
     let (name, password) = match &existing {
-        Some(_) => {
-            let pw =
-                rpassword::prompt_password_stdout(&"Profile password: ".cyan().to_string()).ok()?;
+        Some(cert) => {
+            // checked here, not after the keys are generated
+            let mut tries = 0;
+            let pw = loop {
+                let pw = rpassword::prompt_password_stdout(&"Profile password: ".cyan().to_string()).ok()?;
+                if password_ok(cert, &pw) {
+                    break pw;
+                }
+                tries += 1;
+                println!("{}", "wrong password".red());
+                if tries >= 3 {
+                    return None;
+                }
+            };
             (String::new(), pw)
         }
         None => {
@@ -223,6 +244,74 @@ pub fn create_profile(base_dir: &Path, name: &str, password: &str) -> Res<Cert> 
     println!(
         "{} '{}' with PGP id {} in {}",
         "created profile".green(),
+        name.green().bold(),
+        cert.keyid().to_hex().green(),
+        dir.display()
+    );
+    Ok(cert)
+}
+
+/// The profile password opens the primary secret key.
+pub fn password_ok(cert: &Cert, password: &str) -> bool {
+    let Some(key) = cert.primary_key().key().clone().parts_into_secret().ok() else { return false };
+    if !key.secret().is_encrypted() {
+        return true;
+    }
+    key.decrypt_secret(&Password::from(password)).is_ok()
+}
+
+/// Imports a profile (PGP key pair) like `RsAccounts::importIdentity()`: the file holds
+/// the armored public key followed by the armored secret key (RetroShare's and
+/// rustyshare's "Export profile"), or a binary key. The secret key stays protected by its
+/// password and is added to the secret keyring (and the public keyring when there is
+/// one). A profile that is already there is just used.
+pub fn import_profile(base_dir: &Path, file: &Path, keys: &Keyring) -> Res<Cert> {
+    use openpgp::parse::Parse;
+
+    let data = fs::read(file).map_err(|e| format!("can't read {}: {e}", file.display()))?;
+    let text = String::from_utf8_lossy(&data);
+    let mut cert: Option<Cert> = None;
+    let mut add = |c: Cert| -> Res<()> {
+        cert = Some(match cert.take() {
+            Some(old) if old.fingerprint() == c.fingerprint() => old.merge_public_and_secret(c)?,
+            Some(old) if old.is_tsk() => old,
+            _ => c,
+        });
+        Ok(())
+    };
+    if text.contains("-----BEGIN PGP") {
+        // every armored block on its own (public key, then secret key)
+        for block in text.split("-----BEGIN PGP").skip(1) {
+            let armored = format!("-----BEGIN PGP{block}");
+            match Cert::from_bytes(armored.as_bytes()) {
+                Ok(c) => add(c)?,
+                Err(e) => println!("{} {e}", "skipping a block of the file:".yellow()),
+            }
+        }
+    } else {
+        add(Cert::from_bytes(&data)?)?;
+    }
+    let cert = cert.ok_or("no PGP key found in the file")?;
+    if !cert.is_tsk() {
+        return Err("the file has only the public key; the profile needs the secret key too (use Export profile)".into());
+    }
+
+    let name = cert.userids().next().map(|u| u.userid().to_string()).unwrap_or_default();
+    if let Some(known) = keys.get_priv_keys().iter().find(|c| c.fingerprint() == cert.fingerprint()) {
+        println!("{} '{}' ({})", "profile is already there:".yellow(), name, cert.keyid().to_hex());
+        return Ok(known.clone());
+    }
+
+    let dir = keyring_dir(base_dir);
+    fs::create_dir_all(&dir)?;
+    append_with_backup(&dir.join(KEYRING_SECRET), &cert.as_tsk().to_vec()?)?;
+    let pub_ring = dir.join(KEYRING_PUBLIC);
+    if pub_ring.exists() {
+        append_with_backup(&pub_ring, &cert.to_vec()?)?;
+    }
+    println!(
+        "{} '{}' with PGP id {} into {}",
+        "imported profile".green(),
         name.green().bold(),
         cert.keyid().to_hex().green(),
         dir.display()

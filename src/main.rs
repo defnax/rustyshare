@@ -168,7 +168,7 @@ fn select_location(base_dir: &Path, keys: &Keyring) -> Selection {
         );
         num += 1;
     }
-    println!(" [{}]: create a new location / profile", "n".yellow());
+    println!(" [{}]: create a new location / profile, or import a profile", "n".yellow());
     print!("{}", "> ".cyan());
     io::stdout().flush().unwrap();
 
