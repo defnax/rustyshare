@@ -634,8 +634,9 @@ async fn subscribed_channel(
 }
 
 // --- rsGxsChannels/createPostV2 {channelId, title, mBody, thumbnail} -------------
-// Only with the channel's publish key (our own channels). No files yet: rustyshare
-// has no file sharing.
+// Only with the channel's publish key (our own channels). Files are attached like in mails:
+// uploaded to the Attachments folder first (put on the extra list), so friends can download
+// them directly and anyone else through anonymous tunnels.
 
 #[derive(Deserialize)]
 pub struct CreatePostIn {
@@ -646,6 +647,9 @@ pub struct CreatePostIn {
     body: String,
     #[serde(default)]
     thumbnail: String,
+    /// attached files {fname, size, hash}
+    #[serde(default)]
+    files: Vec<crate::webui::mail::FileIn>,
 }
 #[post("/createPostV2")]
 pub async fn create_post(
@@ -667,9 +671,9 @@ pub async fn create_post(
             .to_owned();
         let picture = picture_from_page(&params.thumbnail)?;
 
-        // RsGxsChannelPostItem: text, file set (empty), thumbnail
+        // RsGxsChannelPostItem: text, file set, thumbnail
         let mut body = tlv(0x0057, params.body.as_bytes());
-        body.extend(tlv(0x1001, &[]));
+        body.extend(crate::webui::mail::file_set(&params.files));
         body.extend(crate::gxs::create_id::image_tlv(&picture));
         let zero = [0u8; 20];
         let msg = crate::gxs::create_id::create_signed_message(

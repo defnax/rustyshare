@@ -301,7 +301,7 @@ pub struct FileIn {
 }
 
 /// RsTlvFileSet (0x1001) of RsTlvFileItems (0x1000: size, hash, name)
-fn file_set(files: &[FileIn]) -> Vec<u8> {
+pub(crate) fn file_set(files: &[FileIn]) -> Vec<u8> {
     let mut items = vec![];
     for f in files {
         let Some(hash) = hex::decode(f.hash.trim()).ok().filter(|h| h.len() == 20) else { continue };
