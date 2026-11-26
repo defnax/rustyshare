@@ -560,6 +560,17 @@ button.link { border: 0; background: none; color: var(--accent); font: inherit; 
 
 /* files */
 #fileTabs { min-width: 420px; }
+/* transfers fill the page: downloads above, uploads below, a splitter between */
+#ftTransfers:not([hidden]) { display: flex; flex-direction: column; height: calc(100vh - 165px - var(--sb)); min-height: 320px; }
+#ftTransfers .ftBox { display: flex; flex-direction: column; min-height: 90px; margin: 0; }
+#ftDlBox { flex: 0 0 var(--ftTop, 50%); }
+#ftUlBox { flex: 1 1 0; }
+#ftTransfers .ftScroll { flex: 1; overflow: auto; min-height: 0; }
+#ftTransfers .ftScroll thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+.ftSplit { flex: 0 0 12px; cursor: row-resize; position: relative; }
+.ftSplit::after { content: ""; position: absolute; left: 50%; top: 4px; width: 46px; height: 4px; margin-left: -23px; border-radius: 2px; background: var(--line); }
+.ftSplit:hover::after, .ftSplit.drag::after { background: var(--accent); }
+body.rowDrag { cursor: row-resize; user-select: none; }
 .tsRecent { display: flex; flex-wrap: wrap; gap: 6px; }
 .tsRecent button { border: 1px solid var(--line); background: var(--code); color: var(--text); border-radius: 14px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
 .tsRecent button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
@@ -941,13 +952,14 @@ button.link { border: 0; background: none; color: var(--accent); font: inherit; 
         <div class="row dlgButtons"><button class="btn ghost" id="fdCancel">Cancel</button><button class="btn" id="fdOk">Choose this folder</button></div>
       </dialog>
       <div id="ftTransfers" class="ftPane">
-        <div class="card">
+        <div class="card ftBox" id="ftDlBox">
           <div class="cardHead"><h3>Downloads</h3><button class="btn ghost" id="ftClear">Clear finished</button></div>
-          <div id="ftDownloads"></div>
+          <div class="ftScroll" id="ftDownloads"></div>
         </div>
-        <div class="card">
+        <div class="ftSplit" id="ftSplit" title="Drag to resize"></div>
+        <div class="card ftBox" id="ftUlBox">
           <h3>Uploads</h3>
-          <div id="ftUploads"></div>
+          <div class="ftScroll" id="ftUploads"></div>
         </div>
       </div>
       <div id="ftSearch" class="ftPane" hidden>
@@ -4068,6 +4080,24 @@ $("ffSearch").oninput = () => {
     bindFriendDir(res, (f) => f.peer);
   }, 300);
 };
+
+// splitter between downloads and uploads (remembered)
+(() => {
+  const box = $("ftTransfers"), sp = $("ftSplit");
+  const setTop = (pct) => box.style.setProperty("--ftTop", "calc(" + Math.min(85, Math.max(15, pct)) + "% - 6px)");
+  try { const v = parseFloat(localStorage.getItem("rustyshare.ftSplit")); if (v) setTop(v); } catch (e) {}
+  let last = 50;
+  sp.onpointerdown = (e) => {
+    e.preventDefault(); sp.setPointerCapture(e.pointerId); sp.classList.add("drag"); document.body.classList.add("rowDrag");
+    const r = box.getBoundingClientRect();
+    sp.onpointermove = (m) => { last = (m.clientY - r.top) / r.height * 100; setTop(last); };
+    sp.onpointerup = () => {
+      sp.onpointermove = sp.onpointerup = null; sp.classList.remove("drag"); document.body.classList.remove("rowDrag");
+      try { localStorage.setItem("rustyshare.ftSplit", String(Math.min(85, Math.max(15, last)))); } catch (e) {}
+    };
+  };
+  sp.ondblclick = () => { setTop(50); try { localStorage.removeItem("rustyshare.ftSplit"); } catch (e) {} };
+})();
 
 // anonymous search (turtle)
 async function loadTurtleSearches() {
