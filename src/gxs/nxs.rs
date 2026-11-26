@@ -1334,6 +1334,12 @@ impl<const TYPE: u16> NxsTransactionController<TYPE> {
 fn parse_msg<const T: u16>(item: NxsMsg<T>) -> Option<StoredMsg> {
     let meta: Vec<u8> = (*item.meta).to_owned();
     let data: Vec<u8> = (*item.msg).to_owned();
+    stored_msg(&item.msg_id.0, data, meta)
+}
+
+/// A message from its id, data and meta data (see `parse_msg`), e.g. GxsTrans' presigned
+/// receipts, which travel inside an encrypted mail.
+pub(crate) fn stored_msg(item_msg_id: &[u8], data: Vec<u8>, meta: Vec<u8>) -> Option<StoredMsg> {
     let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
     let u32_at = |pos: usize| {
         meta.get(pos..pos + 4)
@@ -1363,7 +1369,7 @@ fn parse_msg<const T: u16>(item: NxsMsg<T>) -> Option<StoredMsg> {
     let publish_ts = u32_at(pos)? as i64;
     let flags = u32_at(pos + 4).unwrap_or(0) as i64;
 
-    if msg_id != hex(&item.msg_id.0) {
+    if msg_id != hex(item_msg_id) {
         warn!("message id in meta data does not match the item, dropped");
         return None;
     }

@@ -53,6 +53,9 @@ pub struct DataCoreServiceStore {
     /// boards (posted): same request interface to their GXS backend
     #[getset(get = "pub")]
     gxs_posted: GxsIdStore,
+    /// GXS Mails (GxsTrans): same request interface to their GXS backend
+    #[getset(get = "pub")]
+    gxs_trans: GxsIdStore,
 }
 
 impl DataCoreServiceStore {
@@ -61,6 +64,7 @@ impl DataCoreServiceStore {
         gxs_shared_forums: Arc<GxsShared>,
         gxs_shared_channels: Arc<GxsShared>,
         gxs_shared_posted: Arc<GxsShared>,
+        gxs_shared_trans: Arc<GxsShared>,
     ) -> Self {
         DataCoreServiceStore {
             chat: ChatStore::new(),
@@ -68,6 +72,7 @@ impl DataCoreServiceStore {
             gxs_forums: GxsIdStore::new(gxs_shared_forums),
             gxs_channels: GxsIdStore::new(gxs_shared_channels),
             gxs_posted: GxsIdStore::new(gxs_shared_posted),
+            gxs_trans: GxsIdStore::new(gxs_shared_trans),
         }
     }
 }
@@ -162,6 +167,7 @@ impl DataCore {
         gxs_shared_forums: Arc<GxsShared>,
         gxs_shared_channels: Arc<GxsShared>,
         gxs_shared_posted: Arc<GxsShared>,
+        gxs_shared_trans: Arc<GxsShared>,
         peers_cfg: PeersCfg,
         base_dir: PathBuf,
     ) -> Arc<DataCore> {
@@ -219,7 +225,7 @@ impl DataCore {
                 connected_peers: Mutex::new(ConnectedPeerEntries::default()),
 
                 // services: RwLock::new(DataCoreServiceStore::default()),
-                services: DataCoreServiceStore::new(gxs_shared_id, gxs_shared_forums, gxs_shared_channels, gxs_shared_posted),
+                services: DataCoreServiceStore::new(gxs_shared_id, gxs_shared_forums, gxs_shared_channels, gxs_shared_posted, gxs_shared_trans),
             };
             dc.init().await;
             dc

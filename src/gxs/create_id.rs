@@ -331,6 +331,23 @@ pub fn create_board(name: &str, description: &str, picture: &[u8]) -> Res<GxsGro
     )
 }
 
+/// A GXS Mails distribution group, like `p3GxsTrans` creates one when it knows none
+/// (`RsGxsTransGroupItem`: public, name "Mail", no data besides the item header).
+pub fn create_mail_group() -> Res<GxsGroup> {
+    let admin = generate_key_pair(TlvKeyFlags::DISTRIBUTE_ADMIN)?;
+    let publish = generate_key_pair(TlvKeyFlags::DISTRIBUTE_PUBLISH)?;
+    // RsGxsTransGroupItem: service 0x0230, sub type 0x03, empty
+    let group_data = vec![0x02, 0x02, 0x30, 0x03, 0, 0, 0, 8];
+    build_own_group(
+        "Mail",
+        GroupFlags::PRIVACY_PUBLIC,
+        SignFlags::GROUP_SIGN_PUBLISH_NONEREQ | SignFlags::AUTHOR_AUTHENTICATION_REQUIRED,
+        admin,
+        publish,
+        group_data,
+    )
+}
+
 /// Meta data, admin signature and keys for a group we create (RsGenExchange::
 /// publishGrps / createGroup): group id = admin key id, meta version 0xaf01.
 fn build_own_group(

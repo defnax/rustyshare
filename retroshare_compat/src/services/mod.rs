@@ -47,6 +47,8 @@ pub const SERVICE_GXS_POSTED: u16 = 0x0216;
 pub const SERVICE_GXS_CHANNELS: u16 = 0x0217;
 pub const SERVICE_GXS_GXSCIRCLE: u16 = 0x0218;
 pub const SERVICE_GXS_REPUTATION: u16 = 0x0219;
+/// RS_SERVICE_TYPE_GXS_TRANS: p3GxsTrans, "GXS Mails" (distant mail stored by friends)
+pub const SERVICE_GXS_TRANS: u16 = 0x0230;
 
 const SERVICE_RTT: u16 = 0x1011;
 
@@ -81,6 +83,7 @@ pub enum ServiceType {
     Channels = SERVICE_GXS_CHANNELS,
     GxsCircle = SERVICE_GXS_GXSCIRCLE,
     Reputation = SERVICE_GXS_REPUTATION,
+    GxsTrans = SERVICE_GXS_TRANS,
 
     SliceProbe = SLICE_PROBE,
 }
@@ -113,6 +116,7 @@ impl From<&u16> for ServiceType {
             SERVICE_GXS_CHANNELS => Channels,
             SERVICE_GXS_GXSCIRCLE => GxsCircle,
             SERVICE_GXS_REPUTATION => Reputation,
+            SERVICE_GXS_TRANS => GxsTrans,
 
             SLICE_PROBE => SliceProbe,
 
@@ -160,6 +164,7 @@ impl From<ServiceType> for u16 {
             Channels => SERVICE_GXS_CHANNELS,
             GxsCircle => SERVICE_GXS_GXSCIRCLE,
             Reputation => SERVICE_GXS_REPUTATION,
+            GxsTrans => SERVICE_GXS_TRANS,
 
             SliceProbe => SLICE_PROBE,
         }

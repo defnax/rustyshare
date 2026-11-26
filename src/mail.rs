@@ -589,6 +589,18 @@ pub fn receive_distant(data: &[u8], from: &str, to: &str) {
         return log::warn!("[mail] broken distant mail from {from}");
     };
     let Some(mut store) = store() else { return };
+    // the same mail comes through the global router and through GXS Mails (RetroShare
+    // sends both); like mRecentlyReceivedMessageHashes, keep the first one only
+    let from_lc = from.to_lowercase();
+    if store.mails.values().any(|m| {
+        m.from.addr == from_lc
+            && m.msg.flags & flags::OUTGOING == 0
+            && m.msg.send_time == msg.send_time
+            && m.msg.subject == msg.subject
+            && m.msg.message == msg.message
+    }) {
+        return log::info!("[mail] distant mail from {from} received before, dropped");
+    }
     msg.recv_time = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as u32)

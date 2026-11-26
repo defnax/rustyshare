@@ -566,12 +566,14 @@ pub async fn message_delete(params: web::Json<MsgIdIn>) -> Result<impl Responder
     if store.outgoing.remove(&id).is_some() {
         // the whole mail: distant copies may be on their way through the global router
         crate::services::grouter::command(crate::services::grouter::GRouterCmd::CancelMail { mail_id: id, mail_sub: None });
+        crate::services::gxs_trans::command(crate::services::gxs_trans::GxsTransCmd::CancelMail { mail_id: id, mail_sub: None });
         ok = true;
     }
     // an outbox copy: only that destination
     let orig = store.outgoing.iter().find(|(_, c)| c.contains_key(&id)).map(|(o, _)| *o);
     if let Some(orig) = orig {
         crate::services::grouter::command(crate::services::grouter::GRouterCmd::CancelMail { mail_id: orig, mail_sub: Some(id) });
+        crate::services::gxs_trans::command(crate::services::gxs_trans::GxsTransCmd::CancelMail { mail_id: orig, mail_sub: Some(id) });
         if let Some(c) = store.outgoing.get_mut(&orig) {
             c.remove(&id);
             if c.is_empty() {

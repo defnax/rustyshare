@@ -231,6 +231,18 @@ impl MailService {
         }
         for (from, to, data, mail_id, mail_sub) in distant {
             info!("[mail] sending distant mail {mail_id} from {from} to {to}");
+            // like p3MsgService::locked_sendDistantMsgItem(): through the global router
+            // and through GXS Mails (kept by friends while the recipient is offline)
+            let trans = crate::services::gxs_trans::GxsTransCmd::SendMail {
+                from: from.to_owned(),
+                to: to.to_owned(),
+                data: data.clone(),
+                mail_id,
+                mail_sub,
+            };
+            if !crate::services::gxs_trans::command(trans) {
+                warn!("[mail] GXS Mails isn't running");
+            }
             let cmd = grouter::GRouterCmd::SendMail { from, to, data, mail_id, mail_sub };
             if !grouter::command(cmd) {
                 warn!("[mail] the global router isn't running");

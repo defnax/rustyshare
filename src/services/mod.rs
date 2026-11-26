@@ -10,6 +10,7 @@ pub mod ft_turtle;
 pub mod gxs_channels;
 pub mod grouter;
 pub mod gxs_posted;
+pub mod gxs_trans;
 pub mod gxs_tunnel;
 pub mod gxs_forums;
 pub mod mail;
@@ -185,6 +186,7 @@ impl Services {
         (gxs_forum_db, gxs_shared_forums): (GxsDatabase, Arc<GxsShared>),
         (gxs_channel_db, gxs_shared_channels): (GxsDatabase, Arc<GxsShared>),
         (gxs_posted_db, gxs_shared_posted): (GxsDatabase, Arc<GxsShared>),
+        (gxs_trans_db, gxs_shared_trans): (GxsDatabase, Arc<GxsShared>),
     ) -> Services {
         let mut services = Services::new(true, core_tx.to_owned());
 
@@ -257,6 +259,17 @@ impl Services {
         let (tx, rx) = unbounded_channel();
         let s = Box::new(
             gxs_posted::GxsPosted::new(&dc, core_tx.clone(), rx, (gxs_posted_db, gxs_shared_posted))
+                .await,
+        );
+        let ty = s.get_id();
+        let info = s.get_service_info();
+        let handle = s.run();
+        services.add_service(ty, tx, info, handle);
+
+        // GXS Mails (GxsTrans): distant mail stored and passed on by friends
+        let (tx, rx) = unbounded_channel();
+        let s = Box::new(
+            gxs_trans::GxsTrans::new(&dc, core_tx.clone(), rx, (gxs_trans_db, gxs_shared_trans))
                 .await,
         );
         let ty = s.get_id();

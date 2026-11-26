@@ -247,7 +247,7 @@ fn read_signature(tlv: &[u8]) -> Option<(GxsId, Vec<u8>)> {
 
 /// GxsSecurity::encrypt() for one key (EVP_Seal, AES-128-CBC):
 /// u32 encrypted key length | RSA encrypted AES key | IV (16) | AES-128-CBC data
-fn encrypt_for(key_der: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
+pub(crate) fn encrypt_for(key_der: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
     let rsa = Rsa::public_key_from_der_pkcs1(key_der).map_err(|e| e.to_string())?;
     let mut aes = [0u8; 16];
     let mut iv = [0u8; 16];
@@ -265,7 +265,7 @@ fn encrypt_for(key_der: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// GxsSecurity::decrypt() for one key
-fn decrypt_with(private_der: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
+pub(crate) fn decrypt_with(private_der: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
     let rsa = Rsa::private_key_from_der(private_der).map_err(|e| e.to_string())?;
     let eklen = u32::from_be_bytes(data.get(0..4).ok_or("short")?.try_into().map_err(|_| "short")?) as usize;
     if eklen > 512 {
