@@ -44,6 +44,9 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 dialog h3 { margin: 0 0 14px; font-size: 16px; }
 .dlgButtons { justify-content: flex-end; margin-top: 16px; }
 .friendsView { display: flex; gap: 16px; height: calc(100vh - 190px - var(--sb)); min-height: 360px; }
+/* forums, channels, boards: no page title, the view fills the window */
+.friendsView.full { height: calc(100vh - 53px - 22px - 10px - var(--sb)); }
+main:has(section.active .friendsView.full) { padding-bottom: 10px; }
 .friendList { width: 280px; min-width: 200px; max-width: 60%; flex-shrink: 0; overflow-y: auto; resize: horizontal; margin-bottom: 0; }
 .friendList input { margin-bottom: 8px; font-family: inherit; }
 .idTools { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
@@ -161,8 +164,19 @@ button.btn.dangerOn { background: var(--bad); border-color: var(--bad); color: #
 /* channels */
 .chPic { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; flex: none; background: var(--code); }
 .chPic.big { width: 84px; height: 84px; border-radius: 16px; }
-.chHead { margin-bottom: 10px; }
-.chDescShort { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; }
+.chHead { margin-bottom: 4px; gap: 14px; }
+.chHead h2 { font-size: 17px; margin: 0 0 2px; }
+.chHead .chPic.big, .chHead .av.big { width: 48px; height: 48px; border-radius: 12px; font-size: 22px; }
+.chDescShort { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; margin-top: 0; cursor: pointer; font-size: 12.5px; }
+.chDescShort.open { -webkit-line-clamp: unset; display: block; max-height: 30vh; overflow-y: auto; cursor: auto; }
+/* an open channel fills the card: header, tabs, then the posts and the selected post with a splitter between */
+#chDetail.chOpen { display: flex; flex-direction: column; overflow: hidden; }
+#chDetail.chOpen > .chTabs { margin: 2px 0 8px; flex: none; }
+#chDetail.chOpen > #chBody { flex: 1; min-height: 0; overflow-y: auto; }
+#chDetail.chOpen > #chBody.chSplitView { display: flex; flex-direction: column; overflow: hidden; }
+#chBody.chSplitView .chTop { flex: 0 0 var(--chTop, calc(58% - 6px)); min-height: 80px; overflow-y: auto; }
+#chBody.chSplitView .chTop .chGrid, #chBody.chSplitView .chTop .chList { max-height: none; overflow: visible; }
+#chBody.chSplitView .chPane { flex: 1 1 0; min-height: 80px; overflow-y: auto; margin-top: 0; border-top: 1px solid var(--line); }
 .chTabs { display: flex; align-items: center; gap: 2px; border-bottom: 1px solid var(--line); margin: 6px 0 12px; }
 .chTabs > button { border: 0; border-bottom: 2px solid transparent; background: none; font: inherit; font-size: 13.5px; color: var(--muted); padding: 8px 12px; cursor: pointer; margin-bottom: -1px; }
 .chTabs > button:hover { color: var(--text); }
@@ -352,7 +366,7 @@ button.btn.dangerOn { background: var(--bad); border-color: var(--bad); color: #
 .postBody a { color: var(--accent); }
 .postBody hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .card h3.sub { margin: 18px 0 10px; font-size: 14px; }
-@media (max-width: 800px) { .friendsView { flex-direction: column; height: auto; } .friendList { width: auto; max-width: none; resize: none; max-height: 40vh; } }
+@media (max-width: 800px) { .friendsView, .friendsView.full { flex-direction: column; height: auto; } .friendList { width: auto; max-width: none; resize: none; max-height: 40vh; } }
 section { display: none; }
 section.active { display: block; }
 h2 { font-size: 18px; margin: 0 0 4px; }
@@ -820,9 +834,7 @@ body.rowDrag { cursor: row-resize; user-select: none; }
         <div class="row"><span class="msg" id="forumMsg"></span></div>
         <div class="row dlgButtons"><button class="btn ghost" id="forumCancel">Cancel</button><button class="btn" id="forumCreate">Create</button></div>
       </dialog>
-      <h2>Forums</h2>
-      <p class="lead">Forums your friends share. Subscribe to a forum to get its posts.</p>
-      <div class="friendsView">
+      <div class="friendsView full">
         <div class="card friendList">
           <div class="searchRow"><input id="forumSearch" placeholder="Search forums"><button class="btn plus" id="forumNew" title="Create forum">+</button></div>
           <div id="forumRows"></div>
@@ -888,9 +900,7 @@ body.rowDrag { cursor: row-resize; user-select: none; }
         <div class="row"><span class="msg" id="chPostMsg"></span></div>
         <div class="row dlgButtons"><button class="btn ghost" id="chPostCancel">Cancel</button><button class="btn" id="chPostSend">Post</button></div>
       </dialog>
-      <h2>Channels</h2>
-      <p class="lead">Channels your friends share. Subscribe to a channel to get its posts.</p>
-      <div class="friendsView">
+      <div class="friendsView full">
         <div class="card friendList">
           <div class="searchRow"><input id="chSearch" placeholder="Search channels"><button class="btn plus" id="chNew" title="Create channel">+</button></div>
           <div id="chRows"></div>
@@ -930,9 +940,7 @@ body.rowDrag { cursor: row-resize; user-select: none; }
         <div class="row"><span class="msg" id="bdPostMsg"></span></div>
         <div class="row dlgButtons"><button class="btn ghost" id="bdPostCancel">Cancel</button><button class="btn" id="bdPostSend">Post</button></div>
       </dialog>
-      <h2>Boards</h2>
-      <p class="lead">Boards your friends share: links, pictures and text, voted up and down by their readers.</p>
-      <div class="friendsView">
+      <div class="friendsView full">
         <div class="card friendList">
           <div class="searchRow"><input id="bdSearch" placeholder="Search boards"><button class="btn plus" id="bdNew" title="Create board">+</button></div>
           <div id="bdRows"></div>
@@ -2168,9 +2176,10 @@ async function showChannel(id) {
   const subscribed = !!(d && (d.subscribed || d.own));
   chState.subscribed = subscribed;
   const pic = d && d.image ? "<img class='chPic big' src='" + esc(d.image) + "' alt=''>" : idAvatar({ id, name: f.name }, true);
+  $("chDetail").classList.add("chOpen");
   $("chDetail").innerHTML =
     "<div class='fHead chHead'>" + pic + "<div class='fTitle'><h2>" + esc(f.name) + "</h2>" +
-    (d && d.description ? "<div class='note chDescShort'>" + esc(d.description) + "</div>" : "") + "</div>" +
+    (d && d.description ? "<div class='note chDescShort' title='Click to show all'>" + esc(d.description) + "</div>" : "") + "</div>" +
     "<div class='fAction'>" +
     (d && !d.own ? "<button class='btn" + (subscribed ? " ghost" : "") + "' id='chSub'>" + (subscribed ? "Unsubscribe" : "Subscribe") + "</button>" : "") +
     (d && d.publish ? "<button class='btn' id='chNewPost'>New post</button>" : "") +
@@ -2186,6 +2195,8 @@ async function showChannel(id) {
     await loadChannels();
   };
   if ($("chNewPost")) $("chNewPost").onclick = () => openChPostDialog(id);
+  const desc = $("chDetail").querySelector(".chDescShort");
+  if (desc) desc.onclick = () => { if (!desc.classList.contains("open")) { desc.classList.add("open"); desc.removeAttribute("title"); } };
   document.querySelectorAll("[data-chtab]").forEach((b) => b.onclick = () => {
     chState.tab = b.dataset.chtab;
     document.querySelectorAll("[data-chtab]").forEach((x) => x.classList.toggle("on", x === b));
@@ -2219,6 +2230,8 @@ function selectChannelPost(id, pid) {
 }
 async function renderChannelPosts(id, pending, loading) {
   const body = $("chBody"); if (!body) return;
+  const oldTop = body.querySelector(".chTop"), keepScroll = oldTop ? oldTop.scrollTop : 0;
+  body.classList.remove("chSplitView");
   const d = chState.info, posts = chState.posts || [];
   const when = (t) => t ? esc(new Date(t * 1000).toLocaleString()) : "?";
   $("chTools").innerHTML = "";
@@ -2312,8 +2325,11 @@ async function renderChannelPosts(id, pending, loading) {
           (sel.files.filter((x) => !ftKnown[x.hash]).length > 1 ? "<div style='margin-top:8px'><button class='btn ghost' id='chGetAll'>Download all " + sel.files.filter((x) => !ftKnown[x.hash]).length + " files</button></div>" : "") +
           "</div>" : "<p class='note'>This post has no files.</p>")
       : "<div class='chComments'>" + renderComments(sel) + "</div>");
-  body.innerHTML = list + (pending ? "<p class='note'>" + pending + " more waiting for their signature to be checked.</p>" : "") +
-    "<div class='chPane'>" + pane + "</div>";
+  body.classList.add("chSplitView");
+  body.innerHTML = "<div class='chTop'>" + list + (pending ? "<p class='note'>" + pending + " more waiting for their signature to be checked.</p>" : "") + "</div>" +
+    "<div class='ftSplit' id='chSplit' title='Drag to resize'></div><div class='chPane'>" + pane + "</div>";
+  body.querySelector(".chTop").scrollTop = keepScroll;
+  makeSplitter(body, $("chSplit"), "--chTop", "rustyshare.chSplit2", 58);
   body.querySelectorAll("[data-post]").forEach((el) => el.onclick = () => selectChannelPost(id, el.dataset.post));
   body.querySelectorAll("[data-chsub]").forEach((b) => b.onclick = async () => { chState.sub = b.dataset.chsub; if (chState.sub === "files") await refreshFtKnown(); renderChannelPosts(id, pending); });
   if ($("chGetAll")) $("chGetAll").onclick = async () => {
@@ -4162,22 +4178,23 @@ $("ffSearch").oninput = () => {
 };
 
 // splitter between downloads and uploads (remembered)
-(() => {
-  const box = $("ftTransfers"), sp = $("ftSplit");
-  const setTop = (pct) => box.style.setProperty("--ftTop", "calc(" + Math.min(85, Math.max(15, pct)) + "% - 6px)");
-  try { const v = parseFloat(localStorage.getItem("rustyshare.ftSplit")); if (v) setTop(v); } catch (e) {}
-  let last = 50;
+makeSplitter($("ftTransfers"), $("ftSplit"), "--ftTop", "rustyshare.ftSplit", 50);
+// a horizontal splitter: drag to resize the box above it, double-click for the default
+function makeSplitter(box, sp, cssVar, key, def) {
+  const setTop = (pct) => box.style.setProperty(cssVar, "calc(" + Math.min(85, Math.max(15, pct)) + "% - 6px)");
+  try { const v = parseFloat(localStorage.getItem(key)); if (v) setTop(v); } catch (e) {}
+  let last = def;
   sp.onpointerdown = (e) => {
     e.preventDefault(); sp.setPointerCapture(e.pointerId); sp.classList.add("drag"); document.body.classList.add("rowDrag");
     const r = box.getBoundingClientRect();
     sp.onpointermove = (m) => { last = (m.clientY - r.top) / r.height * 100; setTop(last); };
     sp.onpointerup = () => {
       sp.onpointermove = sp.onpointerup = null; sp.classList.remove("drag"); document.body.classList.remove("rowDrag");
-      try { localStorage.setItem("rustyshare.ftSplit", String(Math.min(85, Math.max(15, last)))); } catch (e) {}
+      try { localStorage.setItem(key, String(Math.min(85, Math.max(15, last)))); } catch (e) {}
     };
   };
-  sp.ondblclick = () => { setTop(50); try { localStorage.removeItem("rustyshare.ftSplit"); } catch (e) {} };
-})();
+  sp.ondblclick = () => { setTop(def); try { localStorage.removeItem(key); } catch (e) {} };
+}
 
 // anonymous search (turtle)
 async function loadTurtleSearches() {
