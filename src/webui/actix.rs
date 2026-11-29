@@ -128,7 +128,8 @@ pub async fn run_actix(data_core: Arc<DataCore>) {
                     .service(banlist::get_ban_list)
                     .service(banlist::set_ban_list_settings)
                     .service(banlist::ban_list_add)
-                    .service(banlist::ban_list_remove),
+                    .service(banlist::ban_list_remove)
+                    .service(identity::rustyshare_id_avatar),
             )
             // // debug
             // .service(test)

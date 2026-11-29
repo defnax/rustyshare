@@ -103,6 +103,13 @@ main:has(section.active .friendsView.full) { padding-bottom: 10px; }
 .av.big { width: 96px; height: 96px; font-size: 44px; }
 .av.idi { border-radius: 6px; overflow: hidden; background: rgb(230,230,230); }
 .av.idi svg { width: 100%; height: 100%; display: block; }
+.av > img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit; }
+.av.pic { background: var(--code) !important; overflow: hidden; }
+.idPicBox { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.idPicBox .av { width: 84px; height: 84px; border-radius: 14px; cursor: pointer; }
+.idPicBox .av:hover { opacity: .85; }
+.idPicBox .links { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.idName .btn { margin-left: 6px; }
 .av.sm { width: 22px; height: 22px; font-size: 11px; } .av.sm i { width: 8px; height: 8px; border-width: 1.5px; }
 .av.idi.sm { border-radius: 4px; } .av.idi.big { border-radius: 12px; }
 .av i { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; background: var(--muted); border: 2px solid var(--panel); }
@@ -647,8 +654,9 @@ main:has(section.active .wire) { padding: 0; }
 .wAcc small { color: var(--muted); } .wAcc p { margin: 4px 0 0; font-size: 14px; white-space: normal; }
 .wFollow { border-radius: 999px; padding: 6px 16px; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; border: 1px solid var(--text); background: var(--text); color: var(--panel); white-space: nowrap; }
 .wFollow.on { background: none; color: var(--text); border-color: var(--line); }
-.wFollow.on:hover { color: var(--wlike); border-color: var(--wlike); }
-.wFollow.on:hover span { display: none; } .wFollow.on:hover::after { content: "Unfollow"; }
+.wFollow.on:not(.edit):hover { color: var(--wlike); border-color: var(--wlike); }
+.wFollow.on:not(.edit):hover span { display: none; } .wFollow.on:not(.edit):hover::after { content: "Unfollow"; }
+.wFollow.edit:hover { background: var(--code); }
 .wAv { width: 40px; height: 40px; border-radius: 50%; overflow: hidden; flex-shrink: 0; background: var(--code); display: grid; place-items: center; }
 .wAv img, .wAv svg { width: 100%; height: 100%; object-fit: cover; display: block; }
 .wAv.big { width: 134px; height: 134px; border: 4px solid var(--panel); }
@@ -1213,8 +1221,15 @@ main:has(section.active .wire) { padding: 0; }
         <div class="row dlgButtons"><button class="btn ghost" id="cdCancel">Cancel</button><button class="btn" id="cdSave">Create</button></div>
       </dialog>
       <dialog id="idDialog">
-        <h3>Create identity</h3>
+        <h3 id="idDlgTitle">Create identity</h3>
+        <div class="idPicBox">
+          <div class="av idi" id="idPicPrev" title="Choose a picture"></div>
+          <div class="links"><button class="link" id="idPicBtn">Choose a picture</button><button class="link" id="idPicDel">Remove picture</button>
+            <span class="note">Without a picture the identity shows its identicon.</span></div>
+          <input type="file" id="idPicFile" accept="image/*" hidden>
+        </div>
         <div class="row" style="margin-top:0"><input id="idName" placeholder="Nickname" maxlength="64"></div>
+        <div id="idTypeRows">
         <div class="row">
           <label class="note"><input type="radio" name="idType" value="signed" checked style="width:auto"> Signed by my profile (friends see it's you)</label>
         </div>
@@ -1222,6 +1237,7 @@ main:has(section.active .wire) { padding: 0; }
           <label class="note"><input type="radio" name="idType" value="anon" style="width:auto"> Anonymous</label>
         </div>
         <div class="row" id="idPwRow"><input id="idPw" type="password" placeholder="Profile (PGP) password, needed to sign"></div>
+        </div>
         <div class="row"><span class="msg" id="idMsg"></span></div>
         <div class="row dlgButtons"><button class="btn ghost" id="idCancel">Cancel</button><button class="btn" id="idCreate">Create</button></div>
       </dialog>
@@ -1822,6 +1838,7 @@ async function loadIdentities() {
   state.contactsLoading = !state.contactIds;
   renderIdList();
   if (state.idCurrent) showIdentity(state.idCurrent);
+  loadIdPics().then((changed) => { if (changed) { renderIdList(); if (state.idCurrent) showIdentity(state.idCurrent); } });
   // contacts come separately: the first time the owners of all identities are looked up
   api("/rsIdentity/getRegularContacts").then((c) => {
     state.contactIds = new Set((c && c.ids) || []);
@@ -1977,7 +1994,7 @@ const WI = {
 };
 const MAX_PULSE = 280;
 const ownAccounts = () => Object.values(W.accounts).filter((a) => a.own);
-const wAv = (acc, cls, authorId) => "<div class='wAv" + (cls ? " " + cls : "") + "'>" + (acc && acc.headshot ? "<img src='" + acc.headshot + "' alt=''>" : identiconSvg((acc && acc.authorId) || authorId || "0")) + "</div>";
+const wAv = (acc, cls, authorId) => "<div class='wAv" + (cls ? " " + cls : "") + "'>" + (acc && acc.headshot ? "<img src='" + acc.headshot + "' alt=''>" : idPicHtml((acc && acc.authorId) || authorId || "0")) + "</div>";
 function wAgo(ts) {
   const s = Date.now() / 1000 - ts;
   if (s < 60) return Math.max(1, Math.floor(s)) + "s";
@@ -2096,7 +2113,7 @@ async function wRender(quiet) {
     const shown = pulses.filter((p) => tab === "pulses" ? (p.kind === "original" || p.kind === "republish") : tab === "replies" ? p.kind === "reply" : p.kind === "like");
     $("wHead").innerHTML = wHeadHtml(esc(a.name), pulses.filter((p) => p.kind !== "like").length + " pulses", true);
     $("wBody").innerHTML = "<div class='wBanner' style='" + (a.masthead ? "background-image:url(" + a.masthead + ")" : "") + "'></div>" +
-      "<div class='wProf'><div class='top'>" + wAv(a, "big") + "<div class='btns'>" + (a.own ? "<button class='wFollow on' id='wEditAcc' style='--x:0'><span>Edit profile</span></button>" : wFollowBtn(a)) + "</div></div>" +
+      "<div class='wProf'><div class='top'>" + wAv(a, "big") + "<div class='btns'>" + (a.own ? "<button class='wFollow on edit' id='wEditAcc'><span>Edit profile</span></button>" : wFollowBtn(a)) + "</div></div>" +
       "<h2>" + esc(a.name) + "</h2><div class='handle'>" + esc(wHandle(a)) + "</div>" + (a.tagline ? "<div class='bio'>" + wText(a.tagline) + "</div>" : "<div style='height:12px'></div>") +
       "<div class='meta'>" + (a.location ? "<span>" + WI.pin + " " + esc(a.location) + "</span>" : "") + (a.created ? "<span>" + WI.cal + " Joined " + esc(new Date(a.created * 1000).toLocaleDateString(undefined, { month: "long", year: "numeric" })) + "</span>" : "") + "</div></div>" +
       "<div class='wTabs' style='border-bottom:1px solid var(--line)'>" + [["pulses", "Pulses"], ["replies", "Replies"], ["likes", "Likes"]].map(([k, l]) => "<button data-wtab='" + k + "' class='" + (k === tab ? "on" : "") + "'><span>" + l + "</span></button>").join("") + "</div>" +
@@ -3678,9 +3695,26 @@ function identiconSvg(id) {
   identiconCache.set(id, svg);
   return svg;
 }
-// an identity's picture: its identicon (cls: "" normal, "big", "sm")
-const idIcon = (id, cls) => "<div class='av idi" + (cls ? " " + cls : "") + "'>" + identiconSvg(id) + "</div>";
+// avatars of identities (rsIdentity/getAvatarIds): id -> version; the picture itself
+// comes from /rustyshare/idAvatar/<id>
+var idPics = {}; // var: used by renders anywhere on the page
+async function loadIdPics() {
+  const r = await api("/rsIdentity/getAvatarIds").catch(() => null);
+  if (!r || !r.ids) return false;
+  const changed = JSON.stringify(r.ids) !== JSON.stringify(idPics);
+  idPics = r.ids;
+  return changed;
+}
+// an identity's avatar <img>, or its identicon when it has none
+function idPicHtml(id) {
+  id = (id || "").toLowerCase();
+  const v = idPics[id];
+  return v ? "<img src='/rustyshare/idAvatar/" + esc(id) + "?v=" + v + "' alt=''>" : identiconSvg(id);
+}
+// an identity's picture: its avatar or identicon (cls: "" normal, "big", "sm")
+const idIcon = (id, cls) => "<div class='av idi" + (cls ? " " + cls : "") + "'>" + idPicHtml(id) + "</div>";
 function idAvatar(i, big) {
+  if (idPics[(i.id || "").toLowerCase()]) return "<div class='av" + (big ? " big" : "") + " pic'>" + idPicHtml(i.id) + "</div>";
   return avatar({ pgp_id: i.id, short: i.name, online: false }, big).replace("<i class=''></i>", "");
 }
 // People filter like RetroShare's "Contacts / My identities / All users", remembered
@@ -3729,7 +3763,7 @@ async function showIdentity(id) {
     "<div class='fHead idHead'>" + idIcon(id, "big") + "<div><div class='idName'><h2>" + esc(i.name) + "</h2>" +
     "<button class='iconBtn' id='idLink' title='Copy identity link (with the identity data, to paste in RetroShare)'><svg viewBox='0 0 24 24' width='16' height='16' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6'/><path d='M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2'/></svg></button>" +
     "<span id='idLinkMsg' class='note'></span></div><div class='mono'>" + esc(id) + "</div>" +
-    (i.own ? "<div class='note'>Your identity</div>" :
+    (i.own ? "<div class='row'><span class='note'>Your identity</span><button class='btn ghost' id='idEdit'>✎ Edit identity</button></div>" :
       "<div class='row'><button class='btn" + (i.contact ? " ghost" : "") + "' id='idContact'>" +
       (i.contact ? "Remove from contacts" : "+ Add to contacts") + "</button>" +
       "<button class='btn ghost' id='idChat' title='Distant chat through an encrypted tunnel'>💬 Chat</button>" +
@@ -3770,6 +3804,7 @@ async function showIdentity(id) {
     }
   };
   if ($("idChat")) $("idChat").onclick = () => startDistantChat(id, i.name);
+  if ($("idEdit")) $("idEdit").onclick = () => openIdDialog(i);
   if ($("idMail")) $("idMail").onclick = () => mailToIdentity(id);
   document.querySelectorAll("#idDetail [data-op]").forEach((btn) => btn.onclick = async () => {
     // clicking the active opinion again sets it back to neutral, like toggling in RetroShare
@@ -3782,7 +3817,54 @@ async function showIdentity(id) {
 document.querySelectorAll("input[name=idType]").forEach((r) => r.onchange = () => {
   $("idPwRow").style.display = document.querySelector("input[name=idType]:checked").value === "signed" ? "" : "none";
 });
-$("idNew").onclick = () => { setMsg($("idMsg"), "", true); $("idDialog").showModal(); $("idName").focus(); };
+// create (edit = null) or edit one of our identities; the picture: undefined = keep
+// (edit), "" = none, data URL = new one. Like RetroShare's IdEditDialog it is cut to a
+// square of 128 pixels (PNG when it has transparency, else JPEG)
+const idDlg = { edit: null, pic: "" };
+function showIdPic() {
+  const id = idDlg.edit && idDlg.edit.id;
+  $("idPicPrev").innerHTML = idDlg.pic ? "<img src='" + idDlg.pic + "' alt=''>"
+    : idDlg.pic === undefined && id ? idPicHtml(id)
+    : id ? identiconSvg(id) : "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.6' style='padding:22px;color:var(--muted)'><circle cx='12' cy='8' r='4'/><path d='M4 21c1-4 4-6 8-6s7 2 8 6'/></svg>";
+  const has = idDlg.pic ? true : idDlg.pic === undefined && id ? !!idPics[id] : false;
+  $("idPicDel").style.display = has ? "" : "none";
+}
+function openIdDialog(edit) {
+  idDlg.edit = edit || null;
+  idDlg.pic = edit ? undefined : "";
+  $("idDlgTitle").textContent = edit ? "Edit identity" : "Create identity";
+  $("idCreate").textContent = edit ? "Save" : "Create";
+  $("idTypeRows").style.display = edit ? "none" : "";
+  $("idName").value = edit ? edit.name : "";
+  setMsg($("idMsg"), "", true);
+  showIdPic();
+  $("idDialog").showModal(); $("idName").focus();
+}
+function squarePicture(file, size) {
+  return new Promise((ok, fail) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const c = document.createElement("canvas"); c.width = c.height = size;
+      const g = c.getContext("2d"), side = Math.min(img.width, img.height);
+      g.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+      URL.revokeObjectURL(url);
+      // transparency? then PNG like RetroShare, else a small JPEG
+      const px = g.getImageData(0, 0, size, size).data;
+      let alpha = false; for (let k = 3; k < px.length; k += 4) if (px[k] < 255) { alpha = true; break; }
+      ok(alpha ? c.toDataURL("image/png") : c.toDataURL("image/jpeg", 0.88));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); fail(new Error("not a picture")); };
+    img.src = url;
+  });
+}
+$("idPicBtn").onclick = $("idPicPrev").onclick = () => $("idPicFile").click();
+$("idPicFile").onchange = async () => {
+  const f = $("idPicFile").files[0]; $("idPicFile").value = "";
+  if (!f) return;
+  try { idDlg.pic = await squarePicture(f, 128); showIdPic(); } catch (e) { setMsg($("idMsg"), e.message, false); }
+};
+$("idPicDel").onclick = () => { idDlg.pic = ""; showIdPic(); };
+$("idNew").onclick = () => openIdDialog(null);
 $("idCancel").onclick = () => $("idDialog").close();
 // never keep the password around (also when closed with Esc)
 $("idDialog").addEventListener("close", () => { $("idPw").value = ""; });
@@ -3790,14 +3872,27 @@ $("idName").addEventListener("keydown", (e) => { if (e.key === "Enter") $("idCre
 $("idPw").addEventListener("keydown", (e) => { if (e.key === "Enter") $("idCreate").click(); });
 $("idCreate").onclick = async () => {
   const name = $("idName").value.trim();
+  if (idDlg.edit) {
+    if (!name) return setMsg($("idMsg"), "Enter a nickname", false);
+    const body = { id: idDlg.edit.id, name };
+    if (idDlg.pic !== undefined) body.avatar = idDlg.pic;
+    $("idCreate").disabled = true; setMsg($("idMsg"), "Saving…", true);
+    try {
+      const r = await api("/rsIdentity/updateIdentity", body);
+      if (r.retval) { setMsg($("idMsg"), "", true); $("idDialog").close(); await loadIdPics(); await loadIdentities(); }
+      else setMsg($("idMsg"), r.errorMessage || "Could not save the identity", false);
+    } catch (e) { setMsg($("idMsg"), e.message, false); }
+    $("idCreate").disabled = false;
+    return;
+  }
   const anon = document.querySelector("input[name=idType]:checked").value === "anon";
   if (!name) return setMsg($("idMsg"), "Enter a nickname", false);
   if (!anon && !$("idPw").value) return setMsg($("idMsg"), "Enter your profile password", false);
   $("idCreate").disabled = true; setMsg($("idMsg"), "Generating keys…", true);
   try {
-    const r = await api("/rsIdentity/createIdentity", { name, pseudonimous: anon, pgpPassword: anon ? "" : $("idPw").value });
+    const r = await api("/rsIdentity/createIdentity", { name, pseudonimous: anon, pgpPassword: anon ? "" : $("idPw").value, avatar: idDlg.pic || "" });
     $("idPw").value = "";
-    if (r.retval) { $("idName").value = ""; setMsg($("idMsg"), "", true); $("idDialog").close(); await loadIdentities(); }
+    if (r.retval) { $("idName").value = ""; setMsg($("idMsg"), "", true); $("idDialog").close(); await loadIdPics(); await loadIdentities(); }
     else setMsg($("idMsg"), r.errorMessage || "Could not create the identity", false);
   } catch (e) { setMsg($("idMsg"), e.message, false); }
   $("idCreate").disabled = false;
@@ -5093,6 +5188,8 @@ async function updateStatusBar() {
 $("sbFriends").onclick = () => document.querySelector("nav [data-tab='friends']").click();
 updateStatusBar();
 setInterval(updateStatusBar, 2000);
+// identity avatars for all lists (forums, mail, chats, people, wire)
+loadIdPics().catch(() => {}); setInterval(() => loadIdPics().catch(() => {}), 60000);
 loadMailCount();
 setInterval(() => { loadMailCount().then(() => { if ($("mail").classList.contains("active") && mailState.box === 1 && !$("mailDialog").open) loadMailList(); }); }, 15000);
 loadHome().then(() => loadFriends()).catch((e) => { $("ownInfo").textContent = "Can't reach rustyshare: " + e.message; });

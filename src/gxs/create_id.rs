@@ -4,7 +4,7 @@
 //! - two RSA-2048 key pairs (admin + publish), key id = first 16 bytes of
 //!   SHA1(modulus || exponent), group id = admin key id
 //! - group data = serialised `RsGxsIdGroupItem` (PGP hash + PGP signature for signed
-//!   identities, empty recognition tags, empty image)
+//!   identities, empty recognition tags, the avatar picture)
 //! - group meta = `RsGxsGrpMetaData` (api version 0xaf01) with only the public keys
 //! - admin signature = RSA-SHA1 over (group data || meta without signatures)
 //!
@@ -161,21 +161,50 @@ fn meta_bytes_version(
     out
 }
 
-/// Serialised `RsGxsIdGroupItem` (incl. its RsItem header).
-fn id_group_item(pgp_hash: &[u8; 20], pgp_sign: &[u8]) -> Vec<u8> {
+/// Serialised `RsGxsIdGroupItem` (incl. its RsItem header) with the avatar picture
+/// (`RsTlvImage`, empty when there is none).
+fn id_group_item(pgp_hash: &[u8; 20], pgp_sign: &[u8], avatar: &[u8]) -> Vec<u8> {
     let mut body = vec![];
     body.extend_from_slice(pgp_hash);
     body.extend(tlv(TLV_TYPE_STR_SIGN, pgp_sign));
     body.extend(tlv(TLV_TYPE_RECOGNSET, &[])); // no recognition tags
-    // empty image: type 0 + empty binary data
-    let mut image = 0u32.to_be_bytes().to_vec();
-    image.extend(tlv(TLV_TYPE_BIN_IMAGE, &[]));
-    body.extend(tlv(TLV_TYPE_IMAGE, &image));
+    body.extend(image_tlv(avatar));
 
     let mut out = ID_GROUP_ITEM_HEADER.to_vec();
     out.extend(((body.len() + 8) as u32).to_be_bytes());
     out.extend(body);
     out
+}
+
+/// The parts of a serialised `RsGxsIdGroupItem`: PGP hash, PGP signature and the
+/// avatar (empty if none; the image is optional, old identities don't have it).
+pub fn parse_id_group_item(data: &[u8]) -> Option<([u8; 20], Vec<u8>, Vec<u8>)> {
+    let hash: [u8; 20] = data.get(8..28)?.try_into().ok()?;
+    // one TLV at pos: (tag, body)
+    let tlv_at = |pos: usize| -> Option<(u16, &[u8], usize)> {
+        let head = data.get(pos..pos + 6)?;
+        let tag = u16::from_be_bytes([head[0], head[1]]);
+        let len = u32::from_be_bytes([head[2], head[3], head[4], head[5]]) as usize;
+        if len < 6 {
+            return None;
+        }
+        Some((tag, data.get(pos + 6..pos + len)?, pos + len))
+    };
+    let (_, sign, pos) = tlv_at(28)?;
+    let (_, _, pos) = tlv_at(pos)?; // recognition tags
+    let mut avatar = vec![];
+    if let Some((TLV_TYPE_IMAGE, img, _)) = tlv_at(pos) {
+        // u32 image type, then the picture as TLV_TYPE_BIN_IMAGE
+        if let Some(head) = img.get(4..10) {
+            let len = u32::from_be_bytes([head[2], head[3], head[4], head[5]]) as usize;
+            if len >= 6 {
+                if let Some(pic) = img.get(10..4 + len) {
+                    avatar = pic.to_vec();
+                }
+            }
+        }
+    }
+    Some((hash, sign.to_vec(), avatar))
 }
 
 fn rsa_sha1_sign(rsa: &Rsa<openssl::pkey::Private>, data: &[u8]) -> Res<Vec<u8>> {
@@ -187,7 +216,7 @@ fn rsa_sha1_sign(rsa: &Rsa<openssl::pkey::Private>, data: &[u8]) -> Res<Vec<u8>>
 
 /// Creates a new own identity. `pgp` = (own secret PGP key, PGP password) for an identity
 /// signed by (linked to) the profile, `None` for an anonymous (pseudonymous) one.
-pub fn create_identity(name: &str, pgp: Option<(&Cert, &str)>) -> Res<GxsGroup> {
+pub fn create_identity(name: &str, pgp: Option<(&Cert, &str)>, avatar: &[u8]) -> Res<GxsGroup> {
     let name = name.trim();
     if name.is_empty() {
         return Err("the identity needs a name".into());
@@ -232,8 +261,28 @@ pub fn create_identity(name: &str, pgp: Option<(&Cert, &str)>) -> Res<GxsGroup> 
         None => (GroupFlags::PRIVACY_PUBLIC, [0u8; 20], vec![]),
     };
 
-    let group_data = id_group_item(&pgp_hash, &pgp_sign);
+    let group_data = id_group_item(&pgp_hash, &pgp_sign, avatar);
     let _ = group_id;
+    build_own_group(name, flags, SignFlags::empty(), admin, publish, group_data)
+}
+
+/// A new version of one of our identities with another name and / or avatar, like
+/// `p3IdService::updateIdentity()`. The PGP link stays: the hash covers only the id and
+/// the profile, so the old PGP signature is still valid (no profile password needed).
+pub fn update_identity(old: &GxsGroup, name: &str, avatar: &[u8]) -> Res<GxsGroup> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("the identity needs a name".into());
+    }
+    let (admin, publish) = own_group_keys(old)?;
+    let (pgp_hash, pgp_sign, _) = parse_id_group_item(&old.get_blobs().nxs_data)
+        .ok_or("can't read the identity data")?;
+    let flags = if old.group_flags.contains(GroupFlags::REALID) {
+        GroupFlags::PRIVACY_PRIVATE | GroupFlags::REALID
+    } else {
+        GroupFlags::PRIVACY_PUBLIC
+    };
+    let group_data = id_group_item(&pgp_hash, &pgp_sign, avatar);
     build_own_group(name, flags, SignFlags::empty(), admin, publish, group_data)
 }
 
@@ -417,14 +466,14 @@ fn own_group_keys(old: &GxsGroup) -> Res<(KeyPair, KeyPair)> {
             .private_keys
             .iter()
             .find(|k| k.key_flags.contains(flag) && k.key_flags.contains(TlvKeyFlags::TYPE_FULL))
-            .ok_or("the private keys of the circle are missing")?
+            .ok_or("the private keys of the group are missing")?
             .clone();
         let public = old
             .keys
             .public_keys
             .iter()
             .find(|k| k.key_id == private.key_id)
-            .ok_or("the public keys of the circle are missing")?
+            .ok_or("the public keys of the group are missing")?
             .clone();
         let rsa = Rsa::private_key_from_der(private.key_data.as_slice()).map_err(|e| e.to_string())?;
         Ok(KeyPair { id: private.key_id.clone().into(), public, private, rsa })
@@ -907,4 +956,31 @@ pub fn create_signed_message(
     let sign_set: TlvKeySignatureSet = TlvMap(signatures);
     let meta = meta_with(&msg_id, &msg_id, &sign_set);
     Ok((msg_id, data, meta))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn id_group_item_avatar_roundtrip() {
+        let hash = [7u8; 20];
+        let pic = vec![0x89, b'P', b'N', b'G', 1, 2, 3];
+        let data = id_group_item(&hash, &[9, 9, 9], &pic);
+        let (h, sign, avatar) = parse_id_group_item(&data).unwrap();
+        assert_eq!(h, hash);
+        assert_eq!(sign, vec![9, 9, 9]);
+        assert_eq!(avatar, pic);
+        // no picture
+        let data = id_group_item(&hash, &[], &[]);
+        assert!(parse_id_group_item(&data).unwrap().2.is_empty());
+        // old identities without the image TLV
+        let mut body = hash.to_vec();
+        body.extend(tlv(TLV_TYPE_STR_SIGN, &[]));
+        body.extend(tlv(TLV_TYPE_RECOGNSET, &[]));
+        let mut old = ID_GROUP_ITEM_HEADER.to_vec();
+        old.extend(((body.len() + 8) as u32).to_be_bytes());
+        old.extend(body);
+        assert!(parse_id_group_item(&old).unwrap().2.is_empty());
+    }
 }

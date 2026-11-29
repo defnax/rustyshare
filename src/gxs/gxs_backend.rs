@@ -106,6 +106,9 @@ pub enum GxsItemsWrapper {
     /// identity id, bytes 8..28 of its data (SHA1(id || PGP fingerprint)); empty for
     /// anonymous identities
     Links(Vec<(String, Vec<u8>)>),
+    /// request (identities): the avatar pictures of these identities, all in one go;
+    /// answered with `Links` (id, picture, empty if none)
+    IdentityAvatars(Vec<String>),
     // GxsMessage(GxsMessageId),
 }
 
@@ -1222,6 +1225,28 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
                 request
                     .tx
                     .send(GxsItemsWrapper::Stats(stats))
+                    .unwrap_or_else(|_| warn!("request failed to send, probably timed out"));
+                return;
+            }
+            GxsItemsWrapper::IdentityAvatars(ids) => {
+                let mut pics = vec![];
+                for id in ids {
+                    let Ok(bytes) = hex::decode(&id) else { continue };
+                    if bytes.len() != 16 {
+                        continue;
+                    }
+                    let group_id = GxsGroupId::from(bytes);
+                    let pic = match self.get_group(&group_id, true).await {
+                        Some(group) => crate::gxs::create_id::parse_id_group_item(&group.get_blobs().nxs_data)
+                            .map(|(_, _, pic)| pic)
+                            .unwrap_or_default(),
+                        None => vec![],
+                    };
+                    pics.push((id, pic));
+                }
+                request
+                    .tx
+                    .send(GxsItemsWrapper::Links(pics))
                     .unwrap_or_else(|_| warn!("request failed to send, probably timed out"));
                 return;
             }

@@ -249,6 +249,9 @@ pub struct CreateIdentityIn {
     pseudonimous: bool,
     #[serde(default)]
     pgp_password: String,
+    /// the avatar as data URL (empty: none)
+    #[serde(default)]
+    avatar: String,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -279,6 +282,7 @@ pub async fn rs_identity_create_identity(
             )
         };
 
+        let avatar = super::channels::picture_from_page(&params.avatar)?;
         let name = params.name.clone();
         let password = params.pgp_password.clone();
         // RSA key generation takes a moment, don't block the web server
@@ -286,6 +290,7 @@ pub async fn rs_identity_create_identity(
             crate::gxs::create_id::create_identity(
                 &name,
                 pgp_secret.as_ref().map(|cert| (cert, password.as_str())),
+                &avatar,
             )
         })
         .await
@@ -418,6 +423,152 @@ pub async fn rs_identity_export_identity_link(
     })))
 }
 
+// --- avatars -------------------------------------------------------------------------
+
+/// Avatar pictures of all identities: id -> (publish time of the version we read,
+/// picture, empty if none). Read again when an identity gets a new version.
+static AVATARS: std::sync::Mutex<std::collections::BTreeMap<String, (i64, Arc<Vec<u8>>)>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Ids (with the publish time, for the browser cache) of the identities with an avatar.
+async fn avatar_ids(state: &DataCore) -> std::collections::BTreeMap<String, i64> {
+    static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let store = state.get_service_data().gxs_id();
+    let metas: Vec<(String, i64)> = store
+        .get_group_meta_all()
+        .await
+        .iter()
+        .map(|g| (g.group_id.to_string(), g.publish_ts))
+        .collect();
+    let need: Vec<String> = {
+        let cache = AVATARS.lock().expect("lock poisoned");
+        metas
+            .iter()
+            .filter(|(id, ts)| cache.get(id).map(|c| c.0) != Some(*ts))
+            .map(|(id, _)| id.to_owned())
+            .collect()
+    };
+    // one lookup at a time; meanwhile the known pictures are used
+    if !need.is_empty() && !RUNNING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        let pics = store.identity_avatars(need).await;
+        RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
+        if let Some(pics) = pics {
+            let ts: HashMap<&String, i64> = metas.iter().map(|(id, ts)| (id, *ts)).collect();
+            let mut cache = AVATARS.lock().expect("lock poisoned");
+            for (id, pic) in pics {
+                let t = ts.get(&id).copied().unwrap_or_default();
+                cache.insert(id, (t, Arc::new(pic)));
+            }
+        }
+    }
+    let cache = AVATARS.lock().expect("lock poisoned");
+    cache
+        .iter()
+        .filter(|(_, (_, pic))| !pic.is_empty())
+        .map(|(id, (ts, _))| (id.to_owned(), *ts))
+        .collect()
+}
+
+// rsIdentity/getAvatarIds (rustyshare): {ids: {id: version}} of the identities with an
+// avatar; the pictures come from GET /rustyshare/idAvatar/<id>
+#[post("/getAvatarIds")]
+pub async fn rs_identity_get_avatar_ids(state: web::Data<Arc<DataCore>>) -> Result<impl Responder> {
+    let ids = avatar_ids(&state).await;
+    Ok(web::Json(serde_json::json!({ "retval": true, "ids": ids })))
+}
+
+/// GET /rustyshare/idAvatar/<id>: the avatar picture of an identity (404 if none)
+#[actix_web::get("/idAvatar/{id}")]
+pub async fn rustyshare_id_avatar(
+    state: web::Data<Arc<DataCore>>,
+    path: web::Path<String>,
+) -> actix_web::HttpResponse {
+    let id = path.into_inner().trim().to_lowercase();
+    let cached = AVATARS.lock().expect("lock poisoned").get(&id).map(|c| c.1.clone());
+    let pic = match cached {
+        Some(pic) => pic,
+        None => {
+            let pic = match hex::decode(&id) {
+                Ok(bytes) if bytes.len() == 16 => state
+                    .get_service_data()
+                    .gxs_id()
+                    .get_group_with_data(&GxsGroupId::from(bytes))
+                    .await
+                    .and_then(|g| crate::gxs::create_id::parse_id_group_item(&g.get_blobs().nxs_data))
+                    .map(|(_, _, pic)| pic)
+                    .unwrap_or_default(),
+                _ => vec![],
+            };
+            Arc::new(pic)
+        }
+    };
+    if pic.is_empty() {
+        return actix_web::HttpResponse::NotFound().finish();
+    }
+    let mime = match pic.as_slice() {
+        [0x89, b'P', b'N', b'G', ..] => "image/png",
+        [b'G', b'I', b'F', ..] => "image/gif",
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "image/webp",
+        _ => "image/jpeg",
+    };
+    actix_web::HttpResponse::Ok()
+        .content_type(mime)
+        // the page asks with ?v=<version>, a new version has a new URL
+        .insert_header(("Cache-Control", "max-age=86400"))
+        .body(pic.as_ref().clone())
+}
+
+// rsIdentity/updateIdentity {id, name, avatar}, like p3IdService::updateIdentity():
+// a new version of one of our identities; avatar = data URL, "" removes it, missing
+// keeps it
+#[derive(serde::Deserialize)]
+pub struct UpdateIdentityIn {
+    id: String,
+    name: String,
+    avatar: Option<String>,
+}
+#[post("/updateIdentity")]
+pub async fn rs_identity_update_identity(
+    state: web::Data<Arc<DataCore>>,
+    params: web::Json<UpdateIdentityIn>,
+) -> Result<impl Responder> {
+    let params = params.into_inner();
+    let result: std::result::Result<(), String> = async {
+        let id = params.id.trim().to_lowercase();
+        let group_id = match hex::decode(&id) {
+            Ok(bytes) if bytes.len() == 16 => GxsGroupId::from(bytes),
+            _ => return Err("invalid identity id".to_string()),
+        };
+        let store = state.get_service_data().gxs_id();
+        let old = store.get_group_with_data(&group_id).await.ok_or("identity not found")?;
+        if !old.subscribe_flags.contains(SubscribeFlags::ADMIN) {
+            return Err("this is not one of your identities".into());
+        }
+        let avatar = match &params.avatar {
+            Some(page) => super::channels::picture_from_page(page)?,
+            None => crate::gxs::create_id::parse_id_group_item(&old.get_blobs().nxs_data)
+                .map(|(_, _, pic)| pic)
+                .unwrap_or_default(),
+        };
+        let group = crate::gxs::create_id::update_identity(&old, &params.name, &avatar)?;
+        let ts = group.publish_ts;
+        store
+            .store_new_group(group)
+            .await
+            .ok_or("the identity could not be stored")?;
+        AVATARS.lock().expect("lock poisoned").insert(id, (ts, Arc::new(avatar)));
+        Ok(())
+    }
+    .await;
+    Ok(web::Json(match result {
+        Ok(()) => {
+            log::info!("updated identity {} ({})", params.name, params.id);
+            serde_json::json!({ "retval": true })
+        }
+        Err(e) => serde_json::json!({ "retval": false, "errorMessage": e }),
+    }))
+}
+
 pub fn get_entry_points() -> actix_web::Scope {
     web::scope("/rsIdentity")
         .service(rs_identity_get_identities_summaries)
@@ -430,4 +581,6 @@ pub fn get_entry_points() -> actix_web::Scope {
         .service(rs_identity_is_a_regular_contact)
         .service(rs_identity_get_regular_contacts)
         .service(rs_identity_export_identity_link)
+        .service(rs_identity_get_avatar_ids)
+        .service(rs_identity_update_identity)
 }

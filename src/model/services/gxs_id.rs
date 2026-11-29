@@ -148,6 +148,17 @@ impl GxsIdStore {
         }
     }
 
+    /// The avatar pictures of these identities (id, picture; empty if none).
+    pub async fn identity_avatars(&self, ids: Vec<String>) -> Option<Vec<(String, Vec<u8>)>> {
+        match self
+            .raw_request(GxsItemsWrapper::IdentityAvatars(ids), Duration::from_secs(30))
+            .await
+        {
+            Some(GxsItemsWrapper::Links(pics)) => Some(pics),
+            _ => None,
+        }
+    }
+
     /// One group including its data.
     pub async fn get_group_with_data(&self, group_id: &GxsGroupId) -> Option<GxsGroup> {
         self.handle_request(
