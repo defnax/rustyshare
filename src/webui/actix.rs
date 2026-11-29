@@ -95,7 +95,9 @@ pub async fn run_actix(data_core: Arc<DataCore>) {
                     .service(wire::create_group)
                     .service(wire::follow)
                     .service(wire::timeline)
-                    .service(wire::create_pulse),
+                    .service(wire::create_pulse)
+                    .service(wire::trends)
+                    .service(wire::notifications),
             )
             // rsReputations
             .service(reputation::get_entry_points())

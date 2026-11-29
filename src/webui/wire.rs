@@ -13,6 +13,9 @@
 //!     the parent pulse, plus a REFERENCE | same type: a child message in the parent's
 //!     group (author signed) pointing back, so the parent's followers learn about it
 //!     (p3Wire::createReplyPulse())
+//! - like rsWire, #hashtags and @mentions are found in the text (they are not stored
+//!   separately); search, trends and notifications (replies, republishes, likes and
+//!   mentions of your pulses) work on the pulses rustyshare has
 
 use std::{
     collections::{HashMap, HashSet},
@@ -221,6 +224,37 @@ fn kind_of(t: u32) -> &'static str {
     } else {
         "original"
     }
+}
+
+/// `#tags` (or `@mentions` with `mark` '@') in a text, lower case, without the mark;
+/// like the page: the mark starts a word, letters, digits and `_` follow
+fn marked_words(text: &str, mark: char) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out: Vec<String> = vec![];
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == mark && (i == 0 || chars[i - 1].is_whitespace()) {
+            let mut j = i + 1;
+            while j < chars.len() && (chars[j].is_alphanumeric() || chars[j] == '_') {
+                j += 1;
+            }
+            if j > i + 1 {
+                let word = chars[i + 1..j].iter().collect::<String>().to_lowercase();
+                if !out.contains(&word) {
+                    out.push(word);
+                }
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// the @handle the page shows for an identity name (no spaces, lower case)
+fn handle_of(name: &str) -> String {
+    name.split_whitespace().collect::<String>().to_lowercase()
 }
 
 /// a checked pulse with where it lives
@@ -521,7 +555,7 @@ impl Feed {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TimelineIn {
-    /// "home" (accounts you follow and your own), "group", "all" or "thread"
+    /// "home" (accounts you follow and your own), "group", "thread" or "search"
     #[serde(default)]
     mode: String,
     #[serde(default)]
@@ -529,6 +563,9 @@ pub struct TimelineIn {
     /// thread: the pulse
     #[serde(default)]
     msg_id: String,
+    /// search: "#tag", or words in the text or the author's name
+    #[serde(default)]
+    query: String,
 }
 
 async fn load_feed(state: &DataCore, groups: &[(GxsGroup, WireGroup)], read: impl Fn(&GxsGroup) -> bool) -> Feed {
@@ -547,8 +584,10 @@ pub async fn timeline(state: web::Data<Arc<DataCore>>, params: web::Json<Timelin
     let groups = all_groups(&state).await;
     let followed = |g: &GxsGroup| g.subscribe_flags.intersects(SubscribeFlags::SUBSCRIBED | SubscribeFlags::ADMIN);
     let gid = params.group_id.trim().to_lowercase();
-    // for a group or a thread, also read that group when we don't follow it
-    let feed = load_feed(&state, &groups, |g| followed(g) || g.group_id.to_string() == gid).await;
+    // for a group or a thread, also read that group when we don't follow it; a search
+    // looks at everything we have
+    let search = params.mode == "search";
+    let feed = load_feed(&state, &groups, |g| search || followed(g) || g.group_id.to_string() == gid).await;
     let names = id_names(&state).await;
     let ginfo: HashMap<String, (String, String)> =
         groups.iter().map(|(g, d)| (g.group_id.to_string(), (g.group_name.to_owned(), data_url(&d.headshot)))).collect();
@@ -569,6 +608,20 @@ pub async fn timeline(state: web::Data<Arc<DataCore>>, params: web::Json<Timelin
             replies.sort_by_key(|m| m.ts);
             l.extend(replies);
             l
+        }
+        "search" => {
+            let q = params.query.trim().to_lowercase();
+            let pulses = top.iter().copied().filter(|m| m.pulse.ptype & LIKE == 0);
+            match q.strip_prefix('#') {
+                Some(tag) => pulses.filter(|m| marked_words(&m.pulse.text, '#').iter().any(|t| t == tag)).collect(),
+                None if q.is_empty() => vec![],
+                None => pulses
+                    .filter(|m| {
+                        m.pulse.text.to_lowercase().contains(&q)
+                            || names.get(&m.author).map(|n| n.to_lowercase().contains(&q)).unwrap_or(false)
+                    })
+                    .collect(),
+            }
         }
         // home: followed accounts, no likes (like Twitter)
         _ => top.iter().copied().filter(|m| m.pulse.ptype & LIKE == 0).collect(),
@@ -597,6 +650,117 @@ pub async fn timeline(state: web::Data<Arc<DataCore>>, params: web::Json<Timelin
         }
     }
     Ok(web::Json(json!({ "retval": true, "pulses": pulses, "accounts": accounts })))
+}
+
+// --- trends, notifications ------------------------------------------------------------------
+
+/// the #tags used most in the last week (Twitter's "Trends")
+#[post("/trends")]
+pub async fn trends(state: web::Data<Arc<DataCore>>) -> Result<impl Responder> {
+    let groups = all_groups(&state).await;
+    let feed = load_feed(&state, &groups, |_| true).await;
+    let since = now() - 7 * 86400;
+    let mut counts: HashMap<String, (usize, i64)> = HashMap::new();
+    for m in feed.msgs.iter().filter(|m| !m.is_ref && m.ts >= since && m.pulse.ptype & LIKE == 0) {
+        for tag in marked_words(&m.pulse.text, '#') {
+            let e = counts.entry(tag).or_insert((0, 0));
+            e.0 += 1;
+            e.1 = e.1.max(m.ts);
+        }
+    }
+    let mut list: Vec<(String, (usize, i64))> = counts.into_iter().collect();
+    list.sort_by(|a, b| b.1 .0.cmp(&a.1 .0).then(b.1 .1.cmp(&a.1 .1)));
+    let tags: Vec<Value> = list.into_iter().take(10).map(|(tag, (n, _))| json!({ "tag": tag, "count": n })).collect();
+    Ok(web::Json(json!({ "retval": true, "tags": tags })))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsIn {
+    /// events newer than this are unread (the page remembers when you looked)
+    #[serde(default)]
+    since: i64,
+    /// new pulses of followed accounts newer than this are counted
+    #[serde(default)]
+    home_since: i64,
+}
+
+/// What happened to your pulses: replies, republishes and likes (from the references
+/// other accounts put in your groups, or their responses when we follow them) and
+/// pulses that mention you; plus the number of new pulses of the accounts you follow
+/// (like RetroShare's WireUserNotify).
+#[post("/notifications")]
+pub async fn notifications(state: web::Data<Arc<DataCore>>, params: web::Json<NotificationsIn>) -> Result<impl Responder> {
+    let groups = all_groups(&state).await;
+    let followed = |g: &GxsGroup| g.subscribe_flags.intersects(SubscribeFlags::SUBSCRIBED | SubscribeFlags::ADMIN);
+    let own_groups: HashSet<String> = groups
+        .iter()
+        .filter(|(g, _)| g.subscribe_flags.contains(SubscribeFlags::ADMIN))
+        .map(|(g, _)| g.group_id.to_string())
+        .collect();
+    let feed = load_feed(&state, &groups, |g| followed(g)).await;
+    let own_pulses: HashMap<&str, &Msg> = feed
+        .msgs
+        .iter()
+        .filter(|m| !m.is_ref && own_groups.contains(&m.group))
+        .map(|m| (m.id.as_str(), m))
+        .collect();
+    let own_handles: HashSet<String> =
+        feed.own.iter().filter_map(|id| feed.names.get(id)).map(|n| handle_of(n)).collect();
+    let name = |id: &str| feed.names.get(id).cloned().unwrap_or_default();
+    let kind = |t: u32| if t & LIKE != 0 { "like" } else if t & REPUBLISH != 0 { "republish" } else { "reply" };
+    let target = |m: &Msg| json!({ "id": m.id, "groupId": m.group, "text": m.pulse.text, "images": m.pulse.images.len() });
+
+    // by response id: a response we have beats its reference
+    let mut events: HashMap<String, Value> = HashMap::new();
+    for m in &feed.msgs {
+        if feed.own.contains(&m.author) {
+            continue;
+        }
+        if m.is_ref {
+            // a reference in one of our groups, child of one of our pulses
+            let Some(t) = own_pulses.get(m.thread.as_str()) else { continue };
+            if m.pulse.ptype & REFERENCE == 0 || m.pulse.ref_orig.is_empty() {
+                continue;
+            }
+            events.entry(m.pulse.ref_orig.to_owned()).or_insert_with(|| {
+                json!({
+                    "id": m.pulse.ref_orig, "kind": kind(m.pulse.ptype), "ts": m.ts,
+                    "authorId": m.author, "authorName": name(&m.author),
+                    "groupId": m.pulse.ref_group, "groupName": m.pulse.ref_group_name,
+                    "text": m.pulse.ref_text, "target": target(*t),
+                })
+            });
+        } else if m.pulse.ptype & RESPONSE != 0 {
+            let Some(t) = own_pulses.get(m.pulse.ref_orig.as_str()) else { continue };
+            events.insert(
+                m.id.to_owned(),
+                json!({
+                    "id": m.id, "kind": kind(m.pulse.ptype), "ts": m.ts,
+                    "authorId": m.author, "authorName": name(&m.author),
+                    "groupId": m.group, "text": m.pulse.text, "target": target(*t),
+                }),
+            );
+        } else if marked_words(&m.pulse.text, '@').iter().any(|w| own_handles.contains(w)) {
+            events.entry(m.id.to_owned()).or_insert_with(|| {
+                json!({
+                    "id": m.id, "kind": "mention", "ts": m.ts,
+                    "authorId": m.author, "authorName": name(&m.author),
+                    "groupId": m.group, "text": m.pulse.text, "target": Value::Null,
+                })
+            });
+        }
+    }
+    let mut events: Vec<Value> = events.into_values().collect();
+    events.sort_by_key(|e| std::cmp::Reverse(e["ts"].as_i64().unwrap_or(0)));
+    events.truncate(200);
+    let unread = events.iter().filter(|e| e["ts"].as_i64().unwrap_or(0) > params.since).count();
+    let new_pulses = feed
+        .msgs
+        .iter()
+        .filter(|m| !m.is_ref && !own_groups.contains(&m.group) && m.ts > params.home_since && m.pulse.ptype & LIKE == 0)
+        .count();
+    Ok(web::Json(json!({ "retval": true, "events": events, "unread": unread, "newPulses": new_pulses })))
 }
 
 // --- posting -----------------------------------------------------------------------------
@@ -804,6 +968,13 @@ mod tests {
         assert_eq!(q.ref_orig, p.ref_orig);
         assert_eq!(q.ref_ts, 1234);
         assert_eq!(q.images, p.images);
+    }
+
+    #[test]
+    fn tags_and_mentions() {
+        assert_eq!(marked_words("Hello #RetroShare and #rust_lang! a#b #", '#'), vec!["retroshare", "rust_lang"]);
+        assert_eq!(marked_words("@Alice hi @bob @alice", '@'), vec!["alice", "bob"]);
+        assert_eq!(handle_of("Bob the node"), "bobthenode");
     }
 
     #[test]
