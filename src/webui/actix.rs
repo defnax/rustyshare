@@ -12,7 +12,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::model::DataCore;
 
-use super::{banlist, channels, chats, files, forums, mail, identity, peers, posted, reputation, service_control, settings, status};
+use super::{banlist, channels, circles, chats, files, forums, mail, identity, peers, posted, reputation, service_control, settings, status};
 
 // rsEvents/registerEventsHandler
 struct SSEClient<T>(UnboundedReceiver<T>);
@@ -77,6 +77,16 @@ pub async fn run_actix(data_core: Arc<DataCore>) {
             .service(web::scope("/rsEvents").service(rs_events_register_events_handler))
             // rsIdentity
             .service(identity::get_entry_points())
+            // rsGxsCircles
+            .service(
+                web::scope("/rsGxsCircles")
+                    .service(circles::get_circles_summaries)
+                    .service(circles::get_circle_details)
+                    .service(circles::create_circle)
+                    .service(circles::edit_circle)
+                    .service(circles::request_circle_membership)
+                    .service(circles::cancel_circle_membership),
+            )
             // rsReputations
             .service(reputation::get_entry_points())
             // rsStatus

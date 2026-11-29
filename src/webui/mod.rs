@@ -4,6 +4,7 @@ use serde::Serialize;
 pub mod actix;
 
 pub(self) mod banlist;
+pub(self) mod circles;
 pub(self) mod files;
 pub(self) mod forums;
 pub(self) mod identity;

@@ -11,6 +11,7 @@ pub mod ft_turtle;
 pub mod gxs_channels;
 pub mod grouter;
 pub mod gxs_posted;
+pub mod gxs_circles;
 pub mod gxs_trans;
 pub mod gxs_tunnel;
 pub mod gxs_forums;
@@ -188,6 +189,7 @@ impl Services {
         (gxs_channel_db, gxs_shared_channels): (GxsDatabase, Arc<GxsShared>),
         (gxs_posted_db, gxs_shared_posted): (GxsDatabase, Arc<GxsShared>),
         (gxs_trans_db, gxs_shared_trans): (GxsDatabase, Arc<GxsShared>),
+        (gxs_circles_db, gxs_shared_circles): (GxsDatabase, Arc<GxsShared>),
     ) -> Services {
         let mut services = Services::new(true, core_tx.to_owned());
 
@@ -274,6 +276,17 @@ impl Services {
         let (tx, rx) = unbounded_channel();
         let s = Box::new(
             gxs_trans::GxsTrans::new(&dc, core_tx.clone(), rx, (gxs_trans_db, gxs_shared_trans))
+                .await,
+        );
+        let ty = s.get_id();
+        let info = s.get_service_info();
+        let handle = s.run();
+        services.add_service(ty, tx, info, handle);
+
+        // circles: groups of identities (who may read restricted forums, channels, boards)
+        let (tx, rx) = unbounded_channel();
+        let s = Box::new(
+            gxs_circles::GxsCircles::new(&dc, core_tx.clone(), rx, (gxs_circles_db, gxs_shared_circles))
                 .await,
         );
         let ty = s.get_id();

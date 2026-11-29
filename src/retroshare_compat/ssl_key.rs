@@ -113,7 +113,7 @@ impl SslKey {
         pgp: &Cert,
         localtion_path: &path::Path,
         pw: &str,
-    ) -> Result<(SslKey, (GxsDatabase, GxsDatabase, GxsDatabase, GxsDatabase, GxsDatabase)), std::io::Error> {
+    ) -> Result<(SslKey, (GxsDatabase, GxsDatabase, GxsDatabase, GxsDatabase, GxsDatabase, GxsDatabase)), std::io::Error> {
         // TODO fix password handling
 
         // decrypt (ssl)key passphrase
@@ -186,6 +186,13 @@ impl SslKey {
             .unwrap();
         let gxs_trans = db;
 
+        // circles (RetroShare's gxscircles_db, created when missing)
+        let full_path = localtion_path.join("gxs/gxscircles_db");
+        let db = GxsDatabase::new_file(full_path, &String::from_utf8_lossy(&password))
+            .map_err(|err| warn!("{err}"))
+            .unwrap();
+        let gxs_circles = db;
+
         // XXX
         // if log::log_enabled!(log::Level::Debug) {
         //     debug!("---");
@@ -195,7 +202,7 @@ impl SslKey {
         //     debug!("---");
         // }
 
-        Ok(((user_cert, user_pk).into(), (gxs_id, gxs_forum, gxs_channel, gxs_posted, gxs_trans)))
+        Ok(((user_cert, user_pk).into(), (gxs_id, gxs_forum, gxs_channel, gxs_posted, gxs_trans, gxs_circles)))
     }
 
     fn decrypt_passphrase(

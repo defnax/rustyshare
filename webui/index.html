@@ -593,6 +593,19 @@ body.rowDrag { cursor: row-resize; user-select: none; }
 .ipfOpts { display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; } .ipfOpts .chk { display: flex; align-items: center; gap: 8px; } .ipfOpts input[type=checkbox] { width: auto; margin: 0; }
 .ipfAdd { flex-wrap: wrap; } .ipfAdd input { flex: 1 1 160px; } .ipfAdd select { flex: 0 0 auto; width: auto; }
 .ipfReason { font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--code); color: var(--muted); white-space: nowrap; }
+.cdList { max-height: 300px; overflow-y: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 4px; }
+.cdList label { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.cdList label:hover { background: var(--code); }
+.cdList input { width: auto; margin: 0; }
+.cdList small { color: var(--muted); margin-left: auto; font-family: var(--mono, monospace); font-size: 11px; }
+.circleIc { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex-shrink: 0; }
+.circleIc.big { width: 56px; height: 56px; }
+.cState { font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--code); color: var(--muted); white-space: nowrap; }
+.cState.ok { background: var(--accent-soft); color: var(--accent); }
+.cPeople { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+.cPeople td { padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.cPeople .who { display: flex; align-items: center; gap: 8px; }
+.cPeople td.act { text-align: right; white-space: nowrap; }
 .tsRecent { display: flex; flex-wrap: wrap; gap: 6px; }
 .tsRecent button { border: 1px solid var(--line); background: var(--code); color: var(--text); border-radius: 14px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
 .tsRecent button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
@@ -1027,10 +1040,27 @@ body.rowDrag { cursor: row-resize; user-select: none; }
       <div class="pageHead">
         <div>
           <h2>People</h2>
-          <p class="lead">GXS identities known to rustyshare. Contacts are identities you added and those of your friends. You need an own identity to join chat rooms.</p>
+          <p class="lead" id="peopleLead">GXS identities known to rustyshare. Contacts are identities you added and those of your friends. You need an own identity to join chat rooms.</p>
         </div>
-        <button class="btn" id="idNew">+ Create identity</button>
+        <div class="row" style="margin:0;gap:10px;flex-wrap:nowrap">
+          <div class="seg" id="peopleTabs"><button data-pt="ids" class="on">Identities</button><button data-pt="circles">Circles</button></div>
+          <button class="btn" id="idNew">+ Create identity</button>
+          <button class="btn" id="circleNew" hidden>+ Create circle</button>
+        </div>
       </div>
+      <dialog id="circleDialog" class="wideDialog">
+        <h3 id="cdTitle">Create circle</h3>
+        <div class="form">
+          <label>Name</label><input id="cdName" maxlength="100" placeholder="Name of the circle">
+          <label>Owner</label><select id="cdOwner"></select>
+          <label>Distribution</label><div class="note" style="margin:0">Public: everyone can see the circle and who is in it. Only identities you invite can become members.</div>
+        </div>
+        <h3 class="sub" style="margin-top:14px">Invited identities <span class="note" id="cdCount"></span></h3>
+        <input id="cdSearch" placeholder="Search identities by name or id">
+        <div class="cdList" id="cdList"></div>
+        <div class="row"><span class="msg" id="cdMsg"></span></div>
+        <div class="row dlgButtons"><button class="btn ghost" id="cdCancel">Cancel</button><button class="btn" id="cdSave">Create</button></div>
+      </dialog>
       <dialog id="idDialog">
         <h3>Create identity</h3>
         <div class="row" style="margin-top:0"><input id="idName" placeholder="Nickname" maxlength="64"></div>
@@ -1057,6 +1087,13 @@ body.rowDrag { cursor: row-resize; user-select: none; }
           <div id="idRows"></div>
         </div>
         <div class="card friendDetail" id="idDetail"><p class="empty">Select an identity to see the details.</p></div>
+      </div>
+      <div class="friendsView" id="circleView" style="display:none">
+        <div class="card friendList">
+          <div class="idTools"><input id="circleSearch" placeholder="Search circles"></div>
+          <div id="circleRows"><p class="empty">Loading…</p></div>
+        </div>
+        <div class="card friendDetail" id="circleDetail"><p class="empty">Select a circle to see its members.</p></div>
       </div>
     </section>
     <section id="settings">
@@ -1642,6 +1679,139 @@ async function loadIdentities() {
     renderIdList();
   }).catch(() => { state.contactsLoading = false; renderIdList(); });
 }
+// --- circles (rsGxsCircles) ----------------------------------------------------------
+const CIRCLE_SVG = (size) => "<svg viewBox='0 0 24 24' width='" + size + "' height='" + size + "' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round'><circle cx='12' cy='12' r='9'/><circle cx='12' cy='7.5' r='1.8'/><circle cx='7.6' cy='14.5' r='1.8'/><circle cx='16.4' cy='14.5' r='1.8'/></svg>";
+const circles = { list: [], cur: null, edit: null, picked: new Set() };
+function setPeopleTab(t) {
+  document.querySelectorAll("#peopleTabs button").forEach((b) => b.classList.toggle("on", b.dataset.pt === t));
+  $("idNew").hidden = t !== "ids"; $("circleNew").hidden = t !== "circles";
+  // .friendsView is display:flex, which beats the hidden attribute
+  document.querySelector("#ids .friendsView:not(#circleView)").style.display = t === "ids" ? "" : "none";
+  $("circleView").style.display = t === "circles" ? "" : "none";
+  $("peopleLead").textContent = t === "ids"
+    ? "GXS identities known to rustyshare. Contacts are identities you added and those of your friends. You need an own identity to join chat rooms."
+    : "Circles are groups of identities. Their owner invites identities; an invited identity becomes a member when it accepts. Like in RetroShare, forums, channels and boards can later be limited to a circle.";
+  try { localStorage.setItem("rustyshare.peopleTab", t); } catch (e) {}
+  if (t === "circles") loadCircles();
+}
+document.querySelectorAll("#peopleTabs button").forEach((b) => b.onclick = () => setPeopleTab(b.dataset.pt));
+const ownIdentities = () => (state.identities || []).filter((i) => i.own);
+const idName = (id, fallback) => { const i = (state.identities || []).find((x) => x.id === id); return (i && i.name) || fallback || id.slice(0, 8) + "…"; };
+function circleSub(c) {
+  const parts = [c.own ? "Your circle" : c.myMember.length ? "You are a member" : c.myInvites.length ? "You are invited" : "Public circle"];
+  parts.push(c.members + (c.members === 1 ? " member" : " members"));
+  return parts.join(" · ");
+}
+async function loadCircles() {
+  if (!state.identities || !state.identities.length) await loadIdentities().catch(() => {});
+  const r = await api("/rsGxsCircles/getCirclesSummaries").catch(() => null);
+  circles.list = ((r && r.circles) || []).sort((a, b) => (b.own - a.own) || (b.myMember.length - a.myMember.length) || (b.myInvites.length - a.myInvites.length) || a.name.localeCompare(b.name));
+  renderCircleList();
+  if (circles.cur) showCircle(circles.cur);
+}
+function renderCircleList() {
+  const q = $("circleSearch").value.trim().toLowerCase();
+  const list = circles.list.filter((c) => !q || c.name.toLowerCase().includes(q) || c.id.includes(q));
+  $("circleRows").innerHTML = list.length ? list.map((c) => "<div class='fr" + (c.id === circles.cur ? " active" : "") + "' data-circle='" + esc(c.id) + "'><span class='circleIc'>" + CIRCLE_SVG(18) + "</span>" +
+    "<div class='nm'><div>" + esc(c.name) + (c.myInvites.length && !c.myMember.length ? "<span class='tag'>invited</span>" : "") + "</div><small>" + esc(circleSub(c)) + "</small></div></div>").join("")
+    : "<p class='empty'>" + (circles.list.length ? "No match." : "No circles yet. They come from friends, or create one with + Create circle.") + "</p>";
+  document.querySelectorAll("[data-circle]").forEach((el) => el.onclick = () => showCircle(el.dataset.circle));
+}
+$("circleSearch").oninput = renderCircleList;
+async function circleAction(path, body) {
+  const r = await api(path, body).catch(() => null);
+  if (!r || !r.retval) { alert((r && r.errorMessage) || "That did not work."); return false; }
+  await loadCircles();
+  return true;
+}
+async function showCircle(id) {
+  circles.cur = id; renderCircleList();
+  const d = await api("/rsGxsCircles/getCircleDetails", { circleId: id }).catch(() => null);
+  if (circles.cur !== id) return;
+  if (!d || !d.retval) { $("circleDetail").innerHTML = "<p class='empty'>Circle not found.</p>"; return; }
+  const own = ownIdentities();
+  const mineInvited = d.people.filter((p) => p.own && p.invited);
+  const mineJoined = d.people.filter((p) => p.own && p.joined);
+  const asked = d.people.filter((p) => p.own && !p.invited && p.joined);
+  let you = "";
+  if (d.own) you = "<p class='note'>You own this circle (as " + esc(d.authorName || "?") + "). Invite identities with Edit; they become members when they accept.</p>";
+  else if (mineJoined.some((p) => p.invited)) you = "<p>You are a member as <b>" + mineJoined.filter((p) => p.invited).map((p) => esc(p.name)).join(", ") + "</b>.</p>";
+  else if (mineInvited.length) you = "<p>You are invited as <b>" + mineInvited.map((p) => esc(p.name)).join(", ") + "</b>. Accept to become a member.</p>";
+  else if (asked.length) you = "<p class='note'>You asked to join as " + asked.map((p) => esc(p.name)).join(", ") + ". The owner still has to invite you.</p>";
+  else you = "<p class='note'>You are not in this circle. You can ask to join; the owner decides.</p>";
+  const buttons = [];
+  for (const p of mineInvited) buttons.push(p.joined ? "<button class='btn ghost' data-cleave='" + esc(p.id) + "'>Leave" + (mineInvited.length > 1 ? " as " + esc(p.name) : "") + "</button>"
+    : "<button class='btn' data-cjoin='" + esc(p.id) + "'>Accept" + (mineInvited.length > 1 ? " as " + esc(p.name) : "") + "</button>");
+  for (const p of asked) buttons.push("<button class='btn ghost' data-cleave='" + esc(p.id) + "'>Withdraw request</button>");
+  if (!d.own && !mineInvited.length && !asked.length && own.length)
+    buttons.push("<select id='cAskAs' style='width:auto'>" + own.map((i) => "<option value='" + esc(i.id) + "'>" + esc(i.name) + "</option>").join("") + "</select><button class='btn ghost' id='cAsk'>Ask to join</button>");
+  if (d.own) buttons.push("<button class='btn' id='cEdit'>Edit circle</button>");
+  const state_ = (p) => p.invited ? (p.joined ? "<span class='cState ok'>Member</span>" : p.left ? "<span class='cState'>Left</span>" : "<span class='cState'>Invited, not accepted yet</span>")
+    : "<span class='cState'>Asks to join</span>";
+  const people = d.people.slice().sort((a, b) => (b.joined && b.invited) - (a.joined && a.invited) || b.invited - a.invited || (a.name || "").localeCompare(b.name || ""));
+  $("circleDetail").innerHTML =
+    "<div class='fHead idHead'><span class='circleIc big'>" + CIRCLE_SVG(28) + "</span><div><div class='idName'><h2>" + esc(d.name) + "</h2></div>" +
+    "<div class='note'>" + (d.kind === "public" ? "Public circle" : d.kind === "self" ? "Self-restricted circle" : "Circle (" + esc(d.kind) + ")") + " · owner " + esc(d.authorName || d.author.slice(0, 8)) +
+    " · created " + esc(new Date(d.created * 1000).toLocaleDateString()) + "</div>" + you +
+    "<div class='row'>" + buttons.join("") + "</div></div></div>" +
+    "<h3 class='sub'>People (" + d.people.filter((p) => p.invited && p.joined).length + " members, " + d.people.filter((p) => p.invited).length + " invited)</h3>" +
+    (people.length ? "<table class='cPeople'><tbody>" + people.map((p) => "<tr><td><div class='who'>" + idIcon(p.id) + "<span>" + esc(p.name || idName(p.id)) + (p.own ? " <span class='tag'>you</span>" : "") + "</span></div></td><td>" + state_(p) + "</td><td class='act'>" +
+      (d.own ? (p.invited ? "<button class='link' data-cuninvite='" + esc(p.id) + "'>Remove</button>" : "<button class='btn ghost' data-cinvite='" + esc(p.id) + "'>Invite</button>") : "") + "</td></tr>").join("") + "</tbody></table>"
+      : "<p class='empty'>Nobody invited yet.</p>") +
+    (d.subscribed || d.own ? "" : "<p class='note'>Who accepted shows up after you join or ask (the requests come with the circle's messages).</p>");
+  const invited = d.people.filter((p) => p.invited).map((p) => p.id);
+  const body = (ids) => ({ circleId: id, circleName: d.name, gxsIdMembers: ids });
+  document.querySelectorAll("[data-cjoin]").forEach((b) => b.onclick = () => circleAction("/rsGxsCircles/requestCircleMembership", { ownGxsId: b.dataset.cjoin, circleId: id }));
+  document.querySelectorAll("[data-cleave]").forEach((b) => b.onclick = () => { if (confirm("Leave the circle " + d.name + "?")) circleAction("/rsGxsCircles/cancelCircleMembership", { ownGxsId: b.dataset.cleave, circleId: id }); });
+  document.querySelectorAll("[data-cinvite]").forEach((b) => b.onclick = () => circleAction("/rsGxsCircles/editCircle", body([...invited, b.dataset.cinvite])));
+  document.querySelectorAll("[data-cuninvite]").forEach((b) => b.onclick = () => { if (confirm("Remove " + idName(b.dataset.cuninvite) + " from the circle?")) circleAction("/rsGxsCircles/editCircle", body(invited.filter((x) => x !== b.dataset.cuninvite))); });
+  if ($("cAsk")) $("cAsk").onclick = () => circleAction("/rsGxsCircles/requestCircleMembership", { ownGxsId: $("cAskAs").value, circleId: id });
+  if ($("cEdit")) $("cEdit").onclick = () => openCircleDialog(d, invited);
+}
+function renderCdList() {
+  const q = $("cdSearch").value.trim().toLowerCase();
+  const all = (state.identities || []).filter((i) => !i.own || circles.picked.has(i.id));
+  const list = all.filter((i) => !q || i.name.toLowerCase().includes(q) || i.id.includes(q))
+    .sort((a, b) => circles.picked.has(b.id) - circles.picked.has(a.id) || (b.contact - a.contact) || a.name.localeCompare(b.name)).slice(0, 300);
+  $("cdList").innerHTML = list.map((i) => "<label><input type='checkbox' data-cdid='" + esc(i.id) + "'" + (circles.picked.has(i.id) ? " checked" : "") + ">" + idIcon(i.id) + esc(i.name) +
+    (i.contact ? "<span class='tag'>contact</span>" : "") + "<small>" + esc(i.id.slice(0, 12)) + "</small></label>").join("") || "<p class='empty'>No identity found.</p>";
+  $("cdList").querySelectorAll("[data-cdid]").forEach((c) => c.onchange = () => { c.checked ? circles.picked.add(c.dataset.cdid) : circles.picked.delete(c.dataset.cdid); $("cdCount").textContent = circles.picked.size ? "(" + circles.picked.size + ")" : ""; });
+  $("cdCount").textContent = circles.picked.size ? "(" + circles.picked.size + ")" : "";
+}
+$("cdSearch").oninput = renderCdList;
+async function openCircleDialog(d, invited) {
+  if (!state.identities || !state.identities.length) await loadIdentities().catch(() => {});
+  const own = ownIdentities();
+  if (!d && !own.length) { alert("Create an identity first: the circle needs an owner."); return; }
+  circles.edit = d ? d.id : null;
+  circles.picked = new Set(invited || []);
+  $("cdTitle").textContent = d ? "Edit circle" : "Create circle";
+  $("cdSave").textContent = d ? "Save" : "Create";
+  $("cdName").value = d ? d.name : "";
+  $("cdOwner").innerHTML = d ? "<option>" + esc(d.authorName || d.author) + "</option>" : own.map((i) => "<option value='" + esc(i.id) + "'>" + esc(i.name) + "</option>").join("");
+  $("cdOwner").disabled = !!d;
+  $("cdSearch").value = ""; setMsg($("cdMsg"), "", true);
+  renderCdList();
+  $("circleDialog").showModal(); $("cdName").focus();
+}
+$("circleNew").onclick = () => openCircleDialog(null, []);
+$("cdCancel").onclick = () => $("circleDialog").close();
+$("cdSave").onclick = async () => {
+  const name = $("cdName").value.trim();
+  if (!name) return setMsg($("cdMsg"), "Enter a name", false);
+  $("cdSave").disabled = true; setMsg($("cdMsg"), circles.edit ? "Saving…" : "Creating (making keys takes a moment)…", true);
+  const members = [...circles.picked];
+  const r = circles.edit
+    ? await api("/rsGxsCircles/editCircle", { circleId: circles.edit, circleName: name, gxsIdMembers: members }).catch(() => null)
+    : await api("/rsGxsCircles/createCircle", { circleName: name, circleType: "public", authorId: $("cdOwner").value, gxsIdMembers: members }).catch(() => null);
+  $("cdSave").disabled = false;
+  if (!r || !r.retval) return setMsg($("cdMsg"), (r && r.errorMessage) || "Could not save the circle", false);
+  $("circleDialog").close();
+  if (r.circleId) circles.cur = r.circleId;
+  loadCircles();
+};
+setTimeout(() => { try { if (localStorage.getItem("rustyshare.peopleTab") === "circles") setPeopleTab("circles"); } catch (e) {} }, 0);
+
 // --- forums ------------------------------------------------------------------
 async function loadForums() {
   const r = await api("/rsGxsForums/getForumsSummaries").catch(() => ({ forums: [] }));
@@ -3554,6 +3724,7 @@ const svcInfo = {
   0x0028: ["GXS tunnels", "Encrypted tunnels for distant chat"],
   0x0230: ["GXS Mails", "Distant mail kept by friends while the recipient is offline"],
   0x0101: ["Ban list", "Shares banned IP addresses with friends"],
+  0x0218: ["Circles", "Groups of identities (People > Circles)"],
   0x0017: ["File transfer", "Downloads and uploads"],
   0x0019: ["File lists", "Friends' shared folders"],
 };

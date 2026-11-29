@@ -348,6 +348,86 @@ pub fn create_mail_group() -> Res<GxsGroup> {
     )
 }
 
+/// The body of an `RsGxsCircleGroupItem`: TLV pgp id set (local circles), TLV gxs id
+/// set (invited identities), TLV circle id set (sub circles, unused by RetroShare).
+pub fn circle_group_item(local_friends: &[[u8; 8]], invited: &[[u8; 16]]) -> Vec<u8> {
+    let mut body = tlv(TLV_TYPE_PGPIDSET, &local_friends.concat());
+    body.extend(tlv(TLV_TYPE_GXSIDSET, &invited.concat()));
+    body.extend(tlv(TLV_TYPE_GXSCIRCLEIDSET, &[]));
+    let mut data = vec![0x02, 0x02, 0x18, 0x02];
+    data.extend(((body.len() + 8) as u32).to_be_bytes());
+    data.extend(body);
+    data
+}
+
+/// A circle (`p3GxsCircles::createCircle()`): public distribution, messages (membership
+/// requests) signed by their author, the group signed by its owner identity too
+/// (`GRP_OPTION_AUTHEN_AUTHOR_SIGN`). `circle_type` is the distribution of the circle
+/// group itself: PUBLIC (everyone sees the circle) or, for a self-restricted circle,
+/// EXTERNAL with its own id as circle id (only its members get it).
+pub fn create_circle(
+    name: &str,
+    owner: (&GxsId, &TlvPrivateRSAKey),
+    invited: &[[u8; 16]],
+    self_restricted: bool,
+) -> Res<GxsGroup> {
+    let admin = generate_key_pair(TlvKeyFlags::DISTRIBUTE_ADMIN)?;
+    let publish = generate_key_pair(TlvKeyFlags::DISTRIBUTE_PUBLISH)?;
+    let data = circle_group_item(&[], invited);
+    let own_id: GxsCircleId = admin.id.to_vec().into();
+    let circle = if self_restricted { (GxsCircleType::External, own_id) } else { (GxsCircleType::Public, GxsCircleId::default()) };
+    build_own_group_with(
+        name,
+        GroupFlags::PRIVACY_PUBLIC,
+        SignFlags::GROUP_SIGN_PUBLISH_NONEREQ | SignFlags::AUTHOR_AUTHENTICATION_REQUIRED,
+        admin,
+        publish,
+        data,
+        Some(owner),
+        circle,
+    )
+}
+
+/// A new version of one of our circles (`p3GxsCircles::updateGroup()`): same id and
+/// keys, new member list and publish time, signed again by admin and owner. Friends
+/// take the version with the newer publish time.
+pub fn update_circle(old: &GxsGroup, name: &str, owner: (&GxsId, &TlvPrivateRSAKey), invited: &[[u8; 16]]) -> Res<GxsGroup> {
+    let pair = |flag: TlvKeyFlags| -> Res<KeyPair> {
+        let private = old
+            .keys
+            .private_keys
+            .iter()
+            .find(|k| k.key_flags.contains(flag) && k.key_flags.contains(TlvKeyFlags::TYPE_FULL))
+            .ok_or("the private keys of the circle are missing")?
+            .clone();
+        let public = old
+            .keys
+            .public_keys
+            .iter()
+            .find(|k| k.key_id == private.key_id)
+            .ok_or("the public keys of the circle are missing")?
+            .clone();
+        let rsa = Rsa::private_key_from_der(private.key_data.as_slice()).map_err(|e| e.to_string())?;
+        Ok(KeyPair { id: private.key_id.clone().into(), public, private, rsa })
+    };
+    let admin = pair(TlvKeyFlags::DISTRIBUTE_ADMIN)?;
+    let publish = pair(TlvKeyFlags::DISTRIBUTE_PUBLISH)?;
+    if admin.id.to_string() != old.group_id.to_string() {
+        return Err("the admin key doesn't match the circle id".into());
+    }
+    let data = circle_group_item(&[], invited);
+    build_own_group_with(
+        name,
+        GroupFlags::PRIVACY_PUBLIC,
+        SignFlags::GROUP_SIGN_PUBLISH_NONEREQ | SignFlags::AUTHOR_AUTHENTICATION_REQUIRED,
+        admin,
+        publish,
+        data,
+        Some(owner),
+        (old.circle_type.to_owned(), old.circle_id),
+    )
+}
+
 /// Meta data, admin signature and keys for a group we create (RsGenExchange::
 /// publishGrps / createGroup): group id = admin key id, meta version 0xaf01.
 fn build_own_group(
@@ -358,6 +438,32 @@ fn build_own_group(
     publish: KeyPair,
     group_data: Vec<u8>,
 ) -> Res<GxsGroup> {
+    build_own_group_with(
+        name,
+        flags,
+        sign_flags,
+        admin,
+        publish,
+        group_data,
+        None,
+        (GxsCircleType::Public, GxsCircleId::default()),
+    )
+}
+
+/// `build_own_group()` with an author identity (its signature is made over the same
+/// bytes as the admin signature, like `RsGenExchange::createGroupSignatures()`) and a
+/// circle restriction.
+#[allow(clippy::too_many_arguments)]
+fn build_own_group_with(
+    name: &str,
+    flags: GroupFlags,
+    sign_flags: SignFlags,
+    admin: KeyPair,
+    publish: KeyPair,
+    group_data: Vec<u8>,
+    author: Option<(&GxsId, &TlvPrivateRSAKey)>,
+    (circle_type, circle_id): (GxsCircleType, GxsCircleId),
+) -> Res<GxsGroup> {
     let group_id: GxsGroupId = admin.id.to_vec().into();
     let ts = now() as i64;
 
@@ -367,10 +473,11 @@ fn build_own_group(
         group_flags: flags,
         publish_ts: ts,
         recv_ts: ts,
-        circle_type: GxsCircleType::Public,
-        circle_id: GxsCircleId::default(),
-        author_id: GxsId::default(),
-        authen_flags: AuthenFlags::empty(),
+        circle_type,
+        circle_id,
+        author_id: author.map(|(id, _)| *id).unwrap_or_default(),
+        // GXS_SERV::GRP_OPTION_AUTHEN_AUTHOR_SIGN (0x01) when there is an author
+        authen_flags: if author.is_some() { AuthenFlags::from_bits_truncate(0x01) } else { AuthenFlags::empty() },
         sign_flags,
         subscribe_flags: SubscribeFlags::ADMIN | SubscribeFlags::SUBSCRIBED | SubscribeFlags::PUBLISH,
         hash: openssl::sha::sha1(&group_data).to_vec().into(),
@@ -384,13 +491,24 @@ fn build_own_group(
     to_sign.extend(&unsigned_meta);
     let signature = rsa_sha1_sign(&admin.rsa, &to_sign)?;
 
-    let sign_set: TlvKeySignatureSet = TlvMap(HashMap::from([(
+    let mut signatures = HashMap::from([(
         Tlv(KeySignType::IndexAuthenAdmin),
         Tlv(TlvKeySignatureInner {
             key_id: KeyId::from(admin.id),
             sign_data: signature.into(),
         }),
-    )]));
+    )]);
+    if let Some((id, key)) = author {
+        let rsa = Rsa::private_key_from_der(key.key_data.as_slice()).map_err(|e| e.to_string())?;
+        signatures.insert(
+            Tlv(KeySignType::IndexAuthenIdentity),
+            Tlv(TlvKeySignatureInner {
+                key_id: KeyId::from(*id),
+                sign_data: rsa_sha1_sign(&rsa, &to_sign)?.into(),
+            }),
+        );
+    }
+    let sign_set: TlvKeySignatureSet = TlvMap(signatures);
     let meta_blob = meta_bytes(&meta, &sign_set, &public_keys);
 
     // the database keeps the private keys too (the meta blob doesn't)
