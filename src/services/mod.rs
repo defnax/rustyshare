@@ -306,6 +306,9 @@ impl Services {
         let handle = s.run();
         services.add_service(ty, tx, info, handle);
 
+        // our identity keys and who may read circle-restricted groups, for all GXS services
+        crate::gxs::circle_crypto::spawn_refresher(dc.to_owned());
+
         services
     }
 

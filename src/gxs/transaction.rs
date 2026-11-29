@@ -24,10 +24,14 @@ pub enum StoredNxsItem<const T: u16> {
     NxsSyncMsgItem(NxsSyncMsgItem),
     /// a message (post)
     NxsMsg(NxsMsg<T>),
-    /// RsNxsEncryptedDataItem: an item of a circle-restricted group, encrypted for the
-    /// circle's members. Counted for the transaction, but skipped since rustyshare
-    /// can't decrypt it (RetroShare drops the ones it can't decrypt as well).
+    /// RsNxsEncryptedDataItem we received and can't decrypt (we are not in the circle):
+    /// counted for the transaction, then dropped like RetroShare does
     Encrypted,
+    /// to send: an item of a circle-restricted group, to be encrypted for the circle's
+    /// readers (circle id, group id) once its transaction number is known
+    Seal(Box<StoredNxsItem<T>>, String, String),
+    /// to send: a ready RsNxsEncryptedDataItem payload (transaction number + data)
+    Sealed(Vec<u8>),
 }
 
 #[derive(Debug, PartialEq)]

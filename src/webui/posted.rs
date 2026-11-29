@@ -392,6 +392,9 @@ pub struct CreateBoardIn {
     /// data URL or base64
     #[serde(default, alias = "image")]
     board_image: String,
+    /// restricted to this circle (empty: public)
+    #[serde(default, alias = "circleId")]
+    circle_id: String,
 }
 #[post("/createBoardV2")]
 pub async fn create_board(
@@ -400,7 +403,7 @@ pub async fn create_board(
 ) -> Result<impl Responder> {
     let res: std::result::Result<String, String> = async {
         let picture = picture_from_page(&params.board_image)?;
-        let group = crate::gxs::create_id::create_board(&params.board_name, &params.board_description, &picture)?;
+        let group = crate::gxs::create_id::create_board(&params.board_name, &params.board_description, &picture, Some(&params.circle_id))?;
         let id = group.group_id.to_string();
         state
             .get_service_data()

@@ -508,6 +508,9 @@ pub struct CreateForumIn {
     name: String,
     #[serde(default)]
     description: String,
+    /// restricted to this circle (empty: public)
+    #[serde(default, rename = "circleId")]
+    circle_id: String,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -521,7 +524,7 @@ pub async fn rs_gxs_forums_create_forum(
     state: web::Data<Arc<DataCore>>,
     params: web::Json<CreateForumIn>,
 ) -> Result<impl Responder> {
-    let res = match crate::gxs::create_id::create_forum(&params.name, &params.description) {
+    let res = match crate::gxs::create_id::create_forum(&params.name, &params.description, Some(&params.circle_id)) {
         Ok(group) => {
             let id = group.group_id.to_string();
             match state.get_service_data().gxs_forums().store_new_group(group).await {

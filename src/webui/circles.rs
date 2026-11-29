@@ -10,8 +10,9 @@
 //! - members are the invited identities whose latest request is "join"; identities that
 //!   asked without being invited are listed for the owner, who can invite them
 //!
-//! Self-restricted circles (only members see the circle) and forums, channels and boards
-//! restricted to a circle need their data encrypted for the members: not yet.
+//! Self-restricted circles (only invited identities see the circle) and forums, channels
+//! and boards restricted to a circle travel encrypted for their readers, see
+//! `gxs/circle_crypto.rs`.
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -269,15 +270,12 @@ pub async fn create_circle(state: web::Data<Arc<DataCore>>, params: web::Json<Cr
     if name.is_empty() {
         return Ok(fail("the circle needs a name"));
     }
-    if params.circle_type == "self" {
-        return Ok(fail("self-restricted circles are not supported yet"));
-    }
     let Some(author) = parse_gxs_id(&params.author_id) else { return Ok(fail("choose one of your identities as owner")) };
     let Some(key) = state.get_service_data().gxs_id().get_priv_keys_by_id(&author).await else {
         return Ok(fail("that is not one of your identities"));
     };
     let members = member_ids(&params.gxs_id_members);
-    let group = match crate::gxs::create_id::create_circle(name, (&author, &key), &members, false) {
+    let group = match crate::gxs::create_id::create_circle(name, (&author, &key), &members, params.circle_type == "self") {
         Ok(g) => g,
         Err(e) => return Ok(fail(&e)),
     };

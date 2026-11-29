@@ -124,8 +124,9 @@ pub enum GxsTaskData {
     MsgList(Vec<(GxsGroupId, GxsMessageId)>),
     /// received messages (`MSGS`)
     Msgs(Vec<StoredMsg>),
-    /// a friend's message sync request: group, created since
-    MsgSyncReq(GxsGroupId, u32),
+    /// a friend's message sync request: group, created since, group id hashed
+    /// (circle-restricted group, FLAG_USE_HASHED_GROUP_ID)
+    MsgSyncReq(GxsGroupId, u32, bool),
     Groups(Vec<GxsGroup>),
 }
 
@@ -356,6 +357,17 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
             group_stats: Mutex::new(HashMap::new()),
             timer_group_stats: interval(GROUP_STATS_UPDATE_DELAY),
         }
+    }
+
+    /// The circle a group is restricted to (circle type EXTERNAL), `None` for public groups.
+    fn restricted_to(group: &GxsGroup) -> Option<String> {
+        (group.circle_type == GxsCircleType::External).then(|| group.circle_id.to_string())
+    }
+
+    /// `restricted_to()` of a group in the database
+    async fn circle_of(&self, group_id: &GxsGroupId) -> Option<String> {
+        let meta = self.database.lock().await.get_grp_meta(group_id).ok().flatten();
+        meta.and_then(|g| Self::restricted_to(&GxsGroup::from(g)))
     }
 
     #[cfg_attr(feature = "tracing", tracing::instrument)]
@@ -611,11 +623,18 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
                                         _ => vec![],
                                     };
                                     let mut msgs = vec![];
+                                    let mut circles = HashMap::new();
                                     {
                                         let db = self.database.lock().await;
                                         let mut groups: Vec<GxsGroupId> = list.iter().map(|(g, _)| *g).collect();
                                         groups.sort();
                                         groups.dedup();
+                                        for g in &groups {
+                                            let meta = db.get_grp_meta(g).ok().flatten();
+                                            if let Some(c) = meta.and_then(|m| Self::restricted_to(&GxsGroup::from(m))) {
+                                                circles.insert(g.to_string(), c);
+                                            }
+                                        }
                                         let wanted: std::collections::HashSet<String> =
                                             list.iter().map(|(_, m)| m.to_string()).collect();
                                         for g in groups {
@@ -627,7 +646,7 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
                                         }
                                     }
                                     debug!("sending {} messages to {peer_id}", msgs.len());
-                                    task.state = match self.nxs.send_messages(peer_id.to_owned(), msgs).await {
+                                    task.state = match self.nxs.send_messages(peer_id.to_owned(), msgs, circles).await {
                                         Some(id) => GxsTaskState::Pending(id),
                                         None => GxsTaskState::Failed,
                                     };
@@ -782,7 +801,17 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
                                             match res {
                                                 Some(group) => {
                                                     debug!("sending group '{}' ({group_id}, {} bytes data, flags {:?}, sign flags {:?})", group.group_name, group.get_blobs().nxs_data.len(), group.group_flags, group.sign_flags);
-                                                    items.push(StoredNxsItem::NxsGrp(group.into()))
+                                                    if matches!(group.circle_type, GxsCircleType::Local | GxsCircleType::NodesGroup | GxsCircleType::ExtSelf | GxsCircleType::YourEyesOnly) {
+                                                        continue; // not sent (canSendGrpId)
+                                                    }
+                                                    match Self::restricted_to(&group) {
+                                                        Some(circle) => items.push(StoredNxsItem::Seal(
+                                                            Box::new(StoredNxsItem::NxsGrp(group.into())),
+                                                            circle,
+                                                            group_id.to_string(),
+                                                        )),
+                                                        None => items.push(StoredNxsItem::NxsGrp(group.into())),
+                                                    }
                                                 }
                                                 None => debug!("requested group {group_id} not found"),
                                             }
@@ -826,13 +855,27 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
                                 // (handleRecvSyncMessage): only for groups we are
                                 // subscribed to, only verified messages, only when we have
                                 // something newer than what the friend got last time
-                                let (group_id, created_since) = match task.data.take() {
-                                    Some(GxsTaskData::MsgSyncReq(g, c)) => (g, c),
+                                let (mut group_id, created_since, hashed) = match task.data.take() {
+                                    Some(GxsTaskData::MsgSyncReq(g, c, h)) => (g, c, h),
                                     _ => {
                                         task.state = GxsTaskState::Failed;
                                         continue;
                                     }
                                 };
+                                if hashed {
+                                    // which of our groups is it? (locked_CanReceiveUpdate)
+                                    let metas = self.database.lock().await.get_grp_meta_all().unwrap_or_default();
+                                    match metas.iter().find(|g| {
+                                        crate::gxs::circle_crypto::hash_group_id(&g.group_id, &peer_id.0) == group_id
+                                    }) {
+                                        Some(g) => group_id = g.group_id,
+                                        None => {
+                                            task.state = GxsTaskState::Failed; // a group we don't have
+                                            continue;
+                                        }
+                                    }
+                                }
+                                let circle = self.circle_of(&group_id).await;
                                 let subscribed = self
                                     .database
                                     .lock()
@@ -865,7 +908,7 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
                                     })
                                     .collect();
                                 debug!("{peer_id} asks for messages of {group_id}: offering {}", list.len());
-                                task.state = match self.nxs.send_message_list(peer_id.to_owned(), list, newest).await {
+                                task.state = match self.nxs.send_message_list(peer_id.to_owned(), list, newest, circle).await {
                                     Some(id) => GxsTaskState::Pending(id),
                                     None => GxsTaskState::Failed,
                                 };
@@ -902,17 +945,26 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
                                         }
                                     });
 
+                                // RsGxsNetService::canSendGrpId(): public groups as they are,
+                                // groups restricted to a circle encrypted for its readers,
+                                // local ones (and those for a friend group, not supported) not
                                 let items: Vec<_> = groups
                                     .into_iter()
                                     .map(|(_, group)| GxsGroup::from(group))
                                     .filter(|group| {
-                                        true //  group.publish_ts > item.update_ts as i64 // TODO implement all RS checks from RsGxsNetService::canSendGrpId
-                                        && group.subscribe_flags.contains(SubscribeFlags::SUBSCRIBED)
-                                       &&
-                                            [GxsCircleType::Unknown, GxsCircleType::Public]
+                                        group.subscribe_flags.contains(SubscribeFlags::SUBSCRIBED)
+                                            && [GxsCircleType::Unknown, GxsCircleType::Public, GxsCircleType::External]
                                                 .contains(&group.circle_type)
                                     })
-                                    .map(|group| NxsSyncGrpItem::from(group))
+                                    .map(|group| {
+                                        let circle = Self::restricted_to(&group);
+                                        let group_id = group.group_id.to_string();
+                                        let item = StoredNxsItem::NxsSyncGrpItem(NxsSyncGrpItem::from(group));
+                                        match circle {
+                                            Some(c) => StoredNxsItem::Seal(Box::new(item), c, group_id),
+                                            None => item,
+                                        }
+                                    })
                                     .collect();
 
                                 match self
@@ -1125,8 +1177,9 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
                         // fetch its posts right away instead of waiting for the timer
                         let peers: Vec<_> = self.core.get_connected_peers().lock().await.0.keys().cloned().collect();
                         let period = self.sync_period(&group_id).await;
+                        let hashed = self.circle_of(&group_id).await.is_some();
                         for peer in peers {
-                            self.nxs.request_message_sync(peer, group_id, 0, period);
+                            self.nxs.request_message_sync(peer, group_id, 0, period, hashed);
                         }
                     }
                 }
@@ -1192,8 +1245,9 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
                 if longer {
                     self.msg_sync_ts.lock().await.retain(|(_, g), _| *g != group_id);
                     let peers: Vec<_> = self.core.get_connected_peers().lock().await.0.keys().cloned().collect();
+                    let hashed = self.circle_of(&group_id).await.is_some();
                     for peer in peers {
-                        self.nxs.request_message_sync(peer, group_id, 0, secs);
+                        self.nxs.request_message_sync(peer, group_id, 0, secs, hashed);
                     }
                 }
                 *self.local_dirty.lock().await = true;
@@ -1456,13 +1510,13 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
         if peers.is_empty() {
             return;
         }
-        let subscribed: Vec<GxsGroupId> = {
+        let subscribed: Vec<(GxsGroupId, bool)> = {
             let db = self.database.lock().await;
             db.get_grp_meta_all()
                 .unwrap_or_default()
                 .into_iter()
                 .filter(|g| g.subscribe_flags.intersects(SubscribeFlags::SUBSCRIBED | SubscribeFlags::ADMIN))
-                .map(|g| g.group_id)
+                .map(|g| (g.group_id, g.circle_type == GxsCircleType::External))
                 .collect()
         };
         let busy: Vec<(Arc<PeerId>, GxsGroupId)> = self
@@ -1472,7 +1526,7 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
             .iter()
             .map(|(p, g, _)| (p.to_owned(), *g))
             .collect();
-        for group_id in subscribed {
+        for (group_id, hashed) in subscribed {
             for peer in &peers {
                 // still downloading this forum from this friend: ask again when done
                 if busy.contains(&(peer.to_owned(), group_id)) {
@@ -1486,7 +1540,7 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
                     .copied()
                     .unwrap_or(0);
                 let period = self.sync_period(&group_id).await;
-                self.nxs.request_message_sync(peer.to_owned(), group_id, ts, period);
+                self.nxs.request_message_sync(peer.to_owned(), group_id, ts, period, hashed);
             }
         }
     }

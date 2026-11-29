@@ -288,7 +288,7 @@ pub fn update_identity(old: &GxsGroup, name: &str, avatar: &[u8]) -> Res<GxsGrou
 
 /// Creates a new forum like p3GxsForums::createForumV2() (public, no author):
 /// group data = RsGxsForumGroupItem (description, empty admin list, no pinned posts).
-pub fn create_forum(name: &str, description: &str) -> Res<GxsGroup> {
+pub fn create_forum(name: &str, description: &str, circle: Option<&str>) -> Res<GxsGroup> {
     let name = name.trim();
     if name.is_empty() {
         return Err("Forum name is required".into());
@@ -305,14 +305,29 @@ pub fn create_forum(name: &str, description: &str) -> Res<GxsGroup> {
     group_data.extend(((body.len() + 8) as u32).to_be_bytes());
     group_data.extend(body);
 
-    build_own_group(
+    build_own_group_with(
         name,
         GroupFlags::PRIVACY_PUBLIC,
         SignFlags::GROUP_SIGN_PUBLISH_NONEREQ | SignFlags::AUTHOR_AUTHENTICATION_REQUIRED,
         admin,
         publish,
         group_data,
+        None,
+        restriction(circle)?,
+        AuthenFlags::empty(),
     )
+}
+
+/// The circle a new forum, channel or board is restricted to (`None` / "": public).
+/// Like RetroShare's group dialog: circle type EXTERNAL and the circle's id.
+fn restriction(circle: Option<&str>) -> Res<(GxsCircleType, GxsCircleId)> {
+    match circle.map(str::trim).filter(|c| !c.is_empty()) {
+        None => Ok((GxsCircleType::Public, GxsCircleId::default())),
+        Some(c) => match hex::decode(c) {
+            Ok(b) if b.len() == 16 => Ok((GxsCircleType::External, b.into())),
+            _ => Err("invalid circle id".into()),
+        },
+    }
 }
 
 /// `RsTlvImage`: u32 image type (0, like RetroShare's channels) and the picture as
@@ -325,7 +340,7 @@ pub fn image_tlv(picture: &[u8]) -> Vec<u8> {
 
 /// A new channel, like `p3GxsChannels::createChannelV2()` (public, no author):
 /// `RsGxsChannelGroupItem` = description + image.
-pub fn create_channel(name: &str, description: &str, picture: &[u8]) -> Res<GxsGroup> {
+pub fn create_channel(name: &str, description: &str, picture: &[u8], circle: Option<&str>) -> Res<GxsGroup> {
     let name = name.trim();
     if name.is_empty() {
         return Err("Channel name is required".into());
@@ -340,20 +355,23 @@ pub fn create_channel(name: &str, description: &str, picture: &[u8]) -> Res<GxsG
     group_data.extend(((body.len() + 8) as u32).to_be_bytes());
     group_data.extend(body);
 
-    build_own_group(
+    build_own_group_with(
         name,
         GroupFlags::PRIVACY_PUBLIC,
         SignFlags::GROUP_SIGN_PUBLISH_NONEREQ | SignFlags::AUTHOR_AUTHENTICATION_REQUIRED,
         admin,
         publish,
         group_data,
+        None,
+        restriction(circle)?,
+        AuthenFlags::empty(),
     )
 }
 
 /// A new board, like `p3Posted::createBoardV2()` (public, no author):
 /// `RsGxsPostedGroupItem` = description + picture; RetroShare writes the picture only
 /// when there is one.
-pub fn create_board(name: &str, description: &str, picture: &[u8]) -> Res<GxsGroup> {
+pub fn create_board(name: &str, description: &str, picture: &[u8], circle: Option<&str>) -> Res<GxsGroup> {
     let name = name.trim();
     if name.is_empty() {
         return Err("Board name is required".into());
@@ -370,13 +388,16 @@ pub fn create_board(name: &str, description: &str, picture: &[u8]) -> Res<GxsGro
     group_data.extend(((body.len() + 8) as u32).to_be_bytes());
     group_data.extend(body);
 
-    build_own_group(
+    build_own_group_with(
         name,
         GroupFlags::PRIVACY_PUBLIC,
         SignFlags::GROUP_SIGN_PUBLISH_NONEREQ | SignFlags::AUTHOR_AUTHENTICATION_REQUIRED,
         admin,
         publish,
         group_data,
+        None,
+        restriction(circle)?,
+        AuthenFlags::empty(),
     )
 }
 

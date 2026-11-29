@@ -555,6 +555,9 @@ pub struct CreateChannelIn {
     /// data URL or base64
     #[serde(default)]
     thumbnail: String,
+    /// restricted to this circle (empty: public)
+    #[serde(default, rename = "circleId")]
+    circle_id: String,
 }
 #[post("/createChannelV2")]
 pub async fn create_channel(
@@ -563,7 +566,7 @@ pub async fn create_channel(
 ) -> Result<impl Responder> {
     let res: std::result::Result<String, String> = async {
         let picture = picture_from_page(&params.thumbnail)?;
-        let group = crate::gxs::create_id::create_channel(&params.name, &params.description, &picture)?;
+        let group = crate::gxs::create_id::create_channel(&params.name, &params.description, &picture, Some(&params.circle_id))?;
         let id = group.group_id.to_string();
         state
             .get_service_data()

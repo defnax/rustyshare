@@ -96,6 +96,73 @@ impl<const TYPE: u16> NxsTransactionController<TYPE> {
             .expect("failed to send to core");
     }
 
+    /// sends a ready payload (an encrypted item)
+    fn send_raw(&self, sub_type: u8, payload: Vec<u8>, receiving_peer: Arc<PeerId>) {
+        let header = ServiceHeader::new(TYPE.into(), sub_type, &payload);
+        let packet = Packet::new(header.into(), payload, receiving_peer);
+        self.shared
+            .core_tx
+            .send(Intercom::Send(packet))
+            .expect("failed to send to core");
+    }
+
+    /// an NXS item of a transaction from its sub type and payload (a decrypted item)
+    fn parse_item(sub_type: u8, mut payload: Vec<u8>) -> Option<StoredNxsItem<TYPE>> {
+        Some(match sub_type {
+            SUBTYPE_NXS_SYNC_GRP_ITEM => StoredNxsItem::NxsSyncGrpItem(from_retroshare_wire(&mut payload)),
+            SUBTYPE_NXS_GRP_ITEM => StoredNxsItem::NxsGrp(from_retroshare_wire(&mut payload)),
+            SUBTYPE_NXS_SYNC_MSG_ITEM => StoredNxsItem::NxsSyncMsgItem(from_retroshare_wire(&mut payload)),
+            SUBTYPE_NXS_MSG_ITEM => StoredNxsItem::NxsMsg(from_retroshare_wire(&mut payload)),
+            sub_type => {
+                warn!("unexpected item {sub_type:#04x} in an encrypted item");
+                return None;
+            }
+        })
+    }
+
+    fn set_transaction_id(item: &mut StoredNxsItem<TYPE>, transaction_id: TransactionId) {
+        match item {
+            StoredNxsItem::NxsSyncGrpItem(i) => i.base.transaction_id = transaction_id,
+            StoredNxsItem::NxsGrp(i) => i.base.transaction_id = transaction_id,
+            StoredNxsItem::NxsSyncMsgItem(i) => i.base.transaction_id = transaction_id,
+            StoredNxsItem::NxsMsg(i) => i.base.transaction_id = transaction_id,
+            StoredNxsItem::Seal(inner, _, _) => Self::set_transaction_id(inner, transaction_id),
+            StoredNxsItem::Encrypted | StoredNxsItem::Sealed(_) => {}
+        }
+    }
+
+    /// Gives every item of an outgoing transaction its transaction number (RetroShare
+    /// drops NXS items with number 0 as "unhandled") and encrypts the items of
+    /// circle-restricted groups for the circle's readers
+    /// (RsGxsNetService::encryptSingleNxsItem). Items nobody can read are left out.
+    fn seal_items(items: Vec<StoredNxsItem<TYPE>>, transaction_id: TransactionId) -> Vec<StoredNxsItem<TYPE>> {
+        items
+            .into_iter()
+            .filter_map(|mut item| {
+                Self::set_transaction_id(&mut item, transaction_id);
+                match item {
+                    StoredNxsItem::Seal(inner, circle, group) => {
+                        let (sub_type, payload) = match *inner {
+                            StoredNxsItem::NxsSyncGrpItem(i) => (SUBTYPE_NXS_SYNC_GRP_ITEM, to_retroshare_wire(&i)),
+                            StoredNxsItem::NxsGrp(i) => (SUBTYPE_NXS_GRP_ITEM, to_retroshare_wire(&i)),
+                            StoredNxsItem::NxsSyncMsgItem(i) => (SUBTYPE_NXS_SYNC_MSG_ITEM, to_retroshare_wire(&i)),
+                            StoredNxsItem::NxsMsg(i) => (SUBTYPE_NXS_MSG_ITEM, to_retroshare_wire(&i)),
+                            _ => return None,
+                        };
+                        match crate::gxs::circle_crypto::seal_item(TYPE, sub_type, &payload, &circle, &group) {
+                            Some(enc) => Some(StoredNxsItem::Sealed(crate::gxs::circle_crypto::encrypted_item_payload(transaction_id, &enc))),
+                            None => {
+                                debug!("not sending an item of group {group}: nobody in circle {circle} to encrypt for (yet)");
+                                None
+                            }
+                        }
+                    }
+                    item => Some(item),
+                }
+            })
+            .collect()
+    }
+
     // This function might create new tasks
     #[cfg_attr(feature = "tracing", tracing::instrument)]
     pub async fn handle_incoming_packet(
@@ -167,7 +234,11 @@ impl<const TYPE: u16> NxsTransactionController<TYPE> {
                     origin: GxsTaskOrigin::Peer(packet.peer_id.to_owned(), item.update_ts),
                     state: GxsTaskState::Created,
                     ty: NxsTransactionItemType::MessageListResponse,
-                    data: Some(GxsTaskData::MsgSyncReq(item.grp_id, item.created_since)),
+                    data: Some(GxsTaskData::MsgSyncReq(
+                        item.grp_id,
+                        item.created_since,
+                        item.flag & crate::gxs::circle_crypto::FLAG_USE_HASHED_GROUP_ID != 0,
+                    )),
                 }]
             }
             sub_type => {
@@ -223,13 +294,19 @@ impl<const TYPE: u16> NxsTransactionController<TYPE> {
                 .await;
             }
             SUBTYPE_NXS_ENCRYPTED_DATA_ITEM => {
-                // starts with the transaction number like every NXS item
+                // an item of a circle-restricted group: decrypt it with our identities'
+                // keys (RsGxsNetService::processTransactionForDecryption)
                 let transaction_id = read_u32(&mut packet.payload[0..4].to_owned());
-                debug!("encrypted item in transaction {transaction_id} (circle-restricted group), skipped");
+                let item = crate::gxs::circle_crypto::open_encrypted_item(TYPE, &packet.payload[4..])
+                    .and_then(|(sub_type, payload)| Self::parse_item(sub_type, payload));
+                match &item {
+                    Some(_) => debug!("decrypted item of transaction {transaction_id} (circle-restricted group)"),
+                    None => debug!("encrypted item in transaction {transaction_id}: not for us (circle-restricted group), skipped"),
+                }
                 self.add_item_to_transaction(
                     packet.peer_id.to_owned(),
                     transaction_id,
-                    StoredNxsItem::Encrypted,
+                    item.unwrap_or(StoredNxsItem::Encrypted),
                 )
                 .await;
             }
@@ -492,7 +569,10 @@ impl<const TYPE: u16> NxsTransactionController<TYPE> {
                                         )
                                         ;
                                     }
-                                    StoredNxsItem::Encrypted => {} // only ever received
+                                    StoredNxsItem::Encrypted | StoredNxsItem::Seal(..) => {} // received / sealed before
+                                    StoredNxsItem::Sealed(payload) => {
+                                        self.send_raw(SUBTYPE_NXS_ENCRYPTED_DATA_ITEM, payload, receiver.to_owned());
+                                    }
                                     StoredNxsItem::NxsMsg(item) => {
                                         self.send_packet(SUBTYPE_NXS_MSG_ITEM, &item, receiver.to_owned());
                                     }
@@ -903,7 +983,7 @@ impl<const TYPE: u16> NxsTransactionController<TYPE> {
     
     pub async fn send_group_sync_transaction(
         &self,
-        mut items: Vec<NxsSyncGrpItem>,
+        items: Vec<StoredNxsItem<TYPE>>,
         peer_id: Arc<PeerId>,
     ) -> Option<TransactionId> {
         if items.is_empty() {
@@ -912,10 +992,11 @@ impl<const TYPE: u16> NxsTransactionController<TYPE> {
 
         let transaction_id = self.get_next_transaction_number().await;
 
-        // set transaction id
-        items
-            .iter_mut()
-            .for_each(|item| item.base.transaction_id = transaction_id);
+        // set transaction id, encrypt the entries of restricted groups
+        let items = Self::seal_items(items, transaction_id);
+        if items.is_empty() {
+            return None;
+        }
 
         // create new transaction
         let update_ts = self.shared.gxs_timestamps.get_local_last().await;
@@ -931,10 +1012,6 @@ impl<const TYPE: u16> NxsTransactionController<TYPE> {
             timestamp: 0,
         };
 
-        let items = items
-            .into_iter()
-            .map(|item| StoredNxsItem::NxsSyncGrpItem(item))
-            .collect();
         let transaction_new = NxsTransaction::new_responding(
             transaction_id,
             self.shared.own_id.to_owned(),
@@ -981,6 +1058,12 @@ impl<const TYPE: u16> NxsTransactionController<TYPE> {
         }
 
         let transaction_id = self.get_next_transaction_number().await;
+        // Before, the groups went out with transaction number 0 and RetroShare dropped
+        // them ("Unhandled item subtype 4"): none of our groups ever reached it
+        let items = Self::seal_items(items, transaction_id);
+        if items.is_empty() {
+            return None;
+        }
 
         // create new transaction
         let update_ts = self.shared.gxs_timestamps.get_local_last().await;
@@ -1129,7 +1212,9 @@ impl<const TYPE: u16> NxsTransactionController<TYPE> {
     /// `update_ts` (0 = all). Not part of a transaction.
     /// `sync_period`: only posts of the last N seconds (0 = all); RetroShare's default
     /// is one month (RS_GXS_DEFAULT_MSG_REQ_PERIOD), changeable per group.
-    pub fn request_message_sync(&self, peer_id: Arc<PeerId>, group_id: GxsGroupId, update_ts: u32, sync_period: u32) {
+    /// `hashed`: the group is restricted to a circle; like RetroShare the group id is sent
+    /// hashed (FLAG_USE_HASHED_GROUP_ID), so friends outside the circle don't learn it.
+    pub fn request_message_sync(&self, peer_id: Arc<PeerId>, group_id: GxsGroupId, update_ts: u32, sync_period: u32, hashed: bool) {
         let now = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map(|d| d.as_secs() as u32)
@@ -1139,10 +1224,10 @@ impl<const TYPE: u16> NxsTransactionController<TYPE> {
                 transaction_id: 0,
                 peer_id: *peer_id,
             },
-            flag: 0,
+            flag: if hashed { crate::gxs::circle_crypto::FLAG_USE_HASHED_GROUP_ID } else { 0 },
             created_since: if sync_period == 0 { 0 } else { now.saturating_sub(sync_period) },
             sync_hash: "".into(),
-            grp_id: group_id,
+            grp_id: if hashed { crate::gxs::circle_crypto::hash_group_id(&group_id, &self.shared.own_id.0) } else { group_id },
             update_ts,
         };
         debug!("asking {peer_id} for messages of {group_id} (since {update_ts})");
@@ -1209,7 +1294,7 @@ impl<const TYPE: u16> NxsTransactionController<TYPE> {
         make_items: impl FnOnce(TransactionId) -> Vec<StoredNxsItem<TYPE>>,
     ) -> Option<TransactionId> {
         let transaction_id = self.get_next_transaction_number().await;
-        let items = make_items(transaction_id);
+        let items = Self::seal_items(make_items(transaction_id), transaction_id);
         if items.is_empty() {
             return None;
         }
@@ -1242,45 +1327,63 @@ impl<const TYPE: u16> NxsTransactionController<TYPE> {
     }
 
     /// MSG_LIST_RESP: the messages we have in a group (answer to a sync request).
+    /// `circle`: the group is restricted to this circle, the list is encrypted for it.
     pub async fn send_message_list(
         &self,
         peer_id: Arc<PeerId>,
         list: Vec<(GxsGroupId, GxsMessageId, GxsId)>,
         update_ts: u32,
+        circle: Option<String>,
     ) -> Option<TransactionId> {
         let peer = *peer_id;
         self.start_outgoing(peer_id, NxsTransactionItemType::MessageListResponse, update_ts, |transaction_id| {
             list.into_iter()
                 .map(|(grp_id, msg_id, author_id)| {
-                    StoredNxsItem::NxsSyncMsgItem(NxsSyncMsgItem {
+                    let item = StoredNxsItem::NxsSyncMsgItem(NxsSyncMsgItem {
                         base: NxsItem { transaction_id, peer_id: peer },
                         flag: NxsSyncGrpItemFlags::Response,
                         grp_id,
                         msg_id,
                         author_id,
-                    })
+                    });
+                    match &circle {
+                        Some(c) => StoredNxsItem::Seal(Box::new(item), c.to_owned(), grp_id.to_string()),
+                        None => item,
+                    }
                 })
                 .collect()
         })
         .await
     }
 
-    /// MSGS: messages a friend asked for.
-    pub async fn send_messages(&self, peer_id: Arc<PeerId>, msgs: Vec<StoredMsg>) -> Option<TransactionId> {
+    /// MSGS: messages a friend asked for. `circles`: restricted groups (group id ->
+    /// circle id), their messages are encrypted for the circle.
+    pub async fn send_messages(
+        &self,
+        peer_id: Arc<PeerId>,
+        msgs: Vec<StoredMsg>,
+        circles: HashMap<String, String>,
+    ) -> Option<TransactionId> {
         let peer = *peer_id;
         self.start_outgoing(peer_id, NxsTransactionItemType::Messages, 0, |transaction_id| {
             msgs.into_iter()
                 .filter_map(|m| {
                     let msg_id: [u8; 20] = hex::decode(&m.msg_id).ok()?.try_into().ok()?;
                     let grp_id: [u8; 16] = hex::decode(&m.group_id).ok()?.try_into().ok()?;
-                    Some(StoredNxsItem::NxsMsg(NxsMsg {
+                    let circle = circles.get(&m.group_id).cloned();
+                    let group = m.group_id.to_owned();
+                    let item = StoredNxsItem::NxsMsg(NxsMsg {
                         base: NxsItem { transaction_id, peer_id: peer },
                         pos: 0,
                         msg_id: GxsMessageId(msg_id),
                         grp_id: GxsGroupId(grp_id),
                         msg: m.data.into(),
                         meta: m.meta.into(),
-                    }))
+                    });
+                    Some(match circle {
+                        Some(c) => StoredNxsItem::Seal(Box::new(item), c, group),
+                        None => item,
+                    })
                 })
                 .collect()
         })

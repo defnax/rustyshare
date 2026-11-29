@@ -966,7 +966,8 @@ main:has(section.active .wire) { padding: 0; }
         <h3>Create forum</h3>
         <div class="row" style="margin-top:0"><input id="forumName" placeholder="Forum name" maxlength="100"></div>
         <div class="row"><textarea id="forumDesc" rows="4" placeholder="Description"></textarea></div>
-        <p class="note">A public forum: everyone your friends share it with can read and post.</p>
+        <div class="row"><select id="forumCircle" class="circleSel" data-what="forum"></select></div>
+        <p class="note" id="forumNote">A public forum: everyone your friends share it with can read and post.</p>
         <div class="row"><span class="msg" id="forumMsg"></span></div>
         <div class="row dlgButtons"><button class="btn ghost" id="forumCancel">Cancel</button><button class="btn" id="forumCreate">Create</button></div>
       </dialog>
@@ -1022,7 +1023,8 @@ main:has(section.active .wire) { padding: 0; }
         <div class="row" style="margin-top:0"><input id="chName" placeholder="Channel name" maxlength="100"></div>
         <div class="row"><textarea id="chDesc" rows="4" placeholder="Description"></textarea></div>
         <div class="row picRow"><img id="chPicPrev" alt=""><label class="btn ghost">Choose picture<input type="file" id="chPic" accept="image/*" hidden></label></div>
-        <p class="note">A public channel: only you can post, everyone your friends share it with can read and comment.</p>
+        <div class="row"><select id="chCircle" class="circleSel" data-what="channel"></select></div>
+        <p class="note" id="chNote">A public channel: only you can post, everyone your friends share it with can read and comment.</p>
         <div class="row"><span class="msg" id="chMsg"></span></div>
         <div class="row dlgButtons"><button class="btn ghost" id="chCancel">Cancel</button><button class="btn" id="chCreate">Create</button></div>
       </dialog>
@@ -1090,7 +1092,8 @@ main:has(section.active .wire) { padding: 0; }
         <div class="row" style="margin-top:0"><input id="bdName" placeholder="Board name" maxlength="100"></div>
         <div class="row"><textarea id="bdDesc" rows="4" placeholder="Description"></textarea></div>
         <div class="row picRow"><img id="bdPicPrev" alt=""><label class="btn ghost">Choose picture<input type="file" id="bdPic" accept="image/*" hidden></label></div>
-        <p class="note">A public board: everyone who subscribes can post, comment and vote.</p>
+        <div class="row"><select id="bdCircle" class="circleSel" data-what="board"></select></div>
+        <p class="note" id="bdNote">A public board: everyone who subscribes can post, comment and vote.</p>
         <div class="row"><span class="msg" id="bdMsg"></span></div>
         <div class="row dlgButtons"><button class="btn ghost" id="bdCancel">Cancel</button><button class="btn" id="bdCreate">Create</button></div>
       </dialog>
@@ -1212,7 +1215,8 @@ main:has(section.active .wire) { padding: 0; }
         <div class="form">
           <label>Name</label><input id="cdName" maxlength="100" placeholder="Name of the circle">
           <label>Owner</label><select id="cdOwner"></select>
-          <label>Distribution</label><div class="note" style="margin:0">Public: everyone can see the circle and who is in it. Only identities you invite can become members.</div>
+          <label>Distribution</label><select id="cdDist"><option value="public">Public: everyone can see the circle and who is in it</option><option value="self">Self-restricted: only the invited identities see the circle</option></select>
+          <label></label><div class="note" style="margin:0">Only identities you invite can become members. Forums, channels and boards restricted to the circle reach its members only, encrypted for them.</div>
         </div>
         <h3 class="sub" style="margin-top:14px">Invited identities <span class="note" id="cdCount"></span></h3>
         <input id="cdSearch" placeholder="Search identities by name or id">
@@ -1958,6 +1962,7 @@ async function openCircleDialog(d, invited) {
   $("cdName").value = d ? d.name : "";
   $("cdOwner").innerHTML = d ? "<option>" + esc(d.authorName || d.author) + "</option>" : own.map((i) => "<option value='" + esc(i.id) + "'>" + esc(i.name) + "</option>").join("");
   $("cdOwner").disabled = !!d;
+  $("cdDist").value = d && d.kind === "self" ? "self" : "public"; $("cdDist").disabled = !!d;
   $("cdSearch").value = ""; setMsg($("cdMsg"), "", true);
   renderCdList();
   $("circleDialog").showModal(); $("cdName").focus();
@@ -1971,7 +1976,7 @@ $("cdSave").onclick = async () => {
   const members = [...circles.picked];
   const r = circles.edit
     ? await api("/rsGxsCircles/editCircle", { circleId: circles.edit, circleName: name, gxsIdMembers: members }).catch(() => null)
-    : await api("/rsGxsCircles/createCircle", { circleName: name, circleType: "public", authorId: $("cdOwner").value, gxsIdMembers: members }).catch(() => null);
+    : await api("/rsGxsCircles/createCircle", { circleName: name, circleType: $("cdDist").value, authorId: $("cdOwner").value, gxsIdMembers: members }).catch(() => null);
   $("cdSave").disabled = false;
   if (!r || !r.retval) return setMsg($("cdMsg"), (r && r.errorMessage) || "Could not save the circle", false);
   $("circleDialog").close();
@@ -2311,6 +2316,21 @@ $("wAccSave").onclick = async () => {
 };
 
 // --- forums ------------------------------------------------------------------
+// --- distribution of new forums, channels and boards: public or restricted to a circle
+// (like RetroShare's group dialog). Only circles you own or are a member of.
+async function fillCircleSelect(sel, note) {
+  if (!note.dataset.pub) note.dataset.pub = note.textContent;
+  sel.innerHTML = "<option value=''>Public</option>";
+  note.textContent = note.dataset.pub;
+  const r = await api("/rsGxsCircles/getCirclesSummaries").catch(() => null);
+  const list = ((r && r.circles) || []).filter((c) => c.own || (c.myMember || []).length);
+  sel.innerHTML = "<option value=''>Public</option>" + list.map((c) => "<option value='" + esc(c.id) + "'>Restricted to the circle " + esc(c.name) + "</option>").join("") +
+    (list.length ? "" : "<option disabled>No circle yet: create or join one under People › Circles</option>");
+  sel.onchange = () => {
+    note.textContent = sel.value ? "Only the members of the circle receive this " + sel.dataset.what + ": it travels encrypted for them, other friends don't even see it." : note.dataset.pub;
+  };
+}
+const circleTag = (f) => f.circle ? " · <span title='Restricted to a circle'>🔒 circle</span>" : "";
 async function loadForums() {
   const r = await api("/rsGxsForums/getForumsSummaries").catch(() => ({ forums: [] }));
   // subscribe flags: 0x01 admin, 0x04 subscribed (RetroShare GXS_SERV::GROUP_SUBSCRIBE_*)
@@ -2318,7 +2338,7 @@ async function loadForums() {
   state.forums = (r.forums || []).map((f) => ({ id: f.mGroupId, name: f.mGroupName || "?",
     subscribed: (flags(f) & 0x05) !== 0, last: xstr(f.mLastPost) | 0,
     // from the friends' group statistics, like RetroShare
-    posts: f.mVisibleMsgCount | 0, pop: f.mPop | 0 }));
+    posts: f.mVisibleMsgCount | 0, pop: f.mPop | 0, circle: f.mCircleType === 2 ? xstr(f.mCircleId) : "" }));
   state.forums.sort((a, b) => (b.subscribed - a.subscribed) || a.name.localeCompare(b.name));
   await loadForumUnread();
   if (state.forumCurrent) showForum(state.forumCurrent);
@@ -2334,19 +2354,19 @@ function renderForumList() {
   $("forumRows").innerHTML = list.length ? list.map((f) => "<div class='fr" + (f.id === state.forumCurrent ? " active" : "") +
     "' data-forum='" + esc(f.id) + "'>" + idAvatar({ id: f.id, name: f.name }) + "<div class='nm'><div>" + esc(f.name) +
     ((state.forumUnread || {})[f.id] ? "<span class='badge'>" + state.forumUnread[f.id] + "</span>" : "") +
-    "</div><small>" + (f.subscribed ? "Subscribed" : "Not subscribed") +
+    "</div><small>" + (f.subscribed ? "Subscribed" : "Not subscribed") + circleTag(f) +
     (f.posts ? " · " + f.posts + (f.posts === 1 ? " post" : " posts") : "") + "</small></div></div>").join("")
     : "<p class='empty'>" + (state.forums.length ? "No match." : "No forums yet. They arrive from connected friends after a few minutes.") + "</p>";
   document.querySelectorAll("[data-forum]").forEach((el) => el.onclick = () => showForum(el.dataset.forum));
 }
 $("forumSearch").oninput = renderForumList;
-$("forumNew").onclick = () => { $("forumName").value = ""; $("forumDesc").value = ""; setMsg($("forumMsg"), "", true); $("forumDialog").showModal(); $("forumName").focus(); };
+$("forumNew").onclick = () => { $("forumName").value = ""; $("forumDesc").value = ""; setMsg($("forumMsg"), "", true); fillCircleSelect($("forumCircle"), $("forumNote")); $("forumDialog").showModal(); $("forumName").focus(); };
 $("forumCancel").onclick = () => $("forumDialog").close();
 $("forumCreate").onclick = async () => {
   const name = $("forumName").value.trim();
   if (!name) return setMsg($("forumMsg"), "Enter a name", false);
   $("forumCreate").disabled = true; setMsg($("forumMsg"), "Generating keys…", true);
-  const r = await api("/rsGxsForums/createForumV2", { name, description: $("forumDesc").value })
+  const r = await api("/rsGxsForums/createForumV2", { name, description: $("forumDesc").value, circleId: $("forumCircle").value })
     .catch((e) => ({ retval: false, errorMessage: String(e) }));
   $("forumCreate").disabled = false;
   if (!r.retval) return setMsg($("forumMsg"), r.errorMessage || "Could not create the forum", false);
@@ -2796,7 +2816,7 @@ async function loadChannels() {
   const flags = (f) => typeof f.mSubscribeFlags === "number" ? f.mSubscribeFlags : 0;
   state.channels = (r.channels || []).map((f) => ({ id: f.mGroupId, name: f.mGroupName || "?",
     subscribed: (flags(f) & 0x05) !== 0, own: (flags(f) & 0x01) !== 0, last: xstr(f.mLastPost) | 0,
-    posts: f.mVisibleMsgCount | 0, pop: f.mPop | 0 }));
+    posts: f.mVisibleMsgCount | 0, pop: f.mPop | 0, circle: f.mCircleType === 2 ? xstr(f.mCircleId) : "" }));
   state.channels.sort((a, b) => (b.subscribed - a.subscribed) || a.name.localeCompare(b.name));
   const u = await api("/rsGxsChannels/getChannelsUnread").catch(() => ({}));
   state.chUnread = (u && u.retval) || {};
@@ -2809,7 +2829,7 @@ function renderChannelList() {
   $("chRows").innerHTML = list.length ? list.map((f) => "<div class='fr" + (f.id === state.chCurrent ? " active" : "") +
     "' data-ch='" + esc(f.id) + "'>" + idAvatar({ id: f.id, name: f.name }) + "<div class='nm'><div>" + esc(f.name) +
     ((state.chUnread || {})[f.id] ? "<span class='badge'>" + state.chUnread[f.id] + "</span>" : "") +
-    "</div><small>" + (f.own ? "Your channel" : f.subscribed ? "Subscribed" : "Not subscribed") +
+    "</div><small>" + (f.own ? "Your channel" : f.subscribed ? "Subscribed" : "Not subscribed") + circleTag(f) +
     (f.posts ? " · " + f.posts + (f.posts === 1 ? " post" : " posts") : "") + "</small></div></div>").join("")
     : "<p class='empty'>" + (state.channels.length ? "No match." : "No channels yet. They arrive from connected friends after a few minutes.") + "</p>";
   document.querySelectorAll("[data-ch]").forEach((el) => el.onclick = () => showChannel(el.dataset.ch));
@@ -2843,14 +2863,14 @@ pictureInput($("chPic"), $("chPicPrev"), 256, chPic);
 pictureInput($("chPostPic"), $("chPostPicPrev"), 480, chPostPic);
 $("chNew").onclick = () => {
   $("chName").value = ""; $("chDesc").value = ""; chPic.value = ""; $("chPicPrev").removeAttribute("src"); $("chPic").value = "";
-  setMsg($("chMsg"), "", true); $("chDialog").showModal(); $("chName").focus();
+  setMsg($("chMsg"), "", true); fillCircleSelect($("chCircle"), $("chNote")); $("chDialog").showModal(); $("chName").focus();
 };
 $("chCancel").onclick = () => $("chDialog").close();
 $("chCreate").onclick = async () => {
   const name = $("chName").value.trim();
   if (!name) return setMsg($("chMsg"), "Enter a name", false);
   $("chCreate").disabled = true; setMsg($("chMsg"), "Generating keys…", true);
-  const r = await api("/rsGxsChannels/createChannelV2", { name, description: $("chDesc").value, thumbnail: chPic.value })
+  const r = await api("/rsGxsChannels/createChannelV2", { name, description: $("chDesc").value, thumbnail: chPic.value, circleId: $("chCircle").value })
     .catch((e) => ({ retval: false, errorMessage: String(e) }));
   $("chCreate").disabled = false;
   if (!r.retval) return setMsg($("chMsg"), r.errorMessage || "Could not create the channel", false);
@@ -3127,7 +3147,7 @@ async function loadBoards() {
   const flags = (f) => typeof f.mSubscribeFlags === "number" ? f.mSubscribeFlags : 0;
   state.boards = (r.groupInfo || []).map((f) => ({ id: f.mGroupId, name: f.mGroupName || "?",
     subscribed: (flags(f) & 0x05) !== 0, own: (flags(f) & 0x01) !== 0, last: xstr(f.mLastPost) | 0,
-    posts: f.mVisibleMsgCount | 0, pop: f.mPop | 0 }));
+    posts: f.mVisibleMsgCount | 0, pop: f.mPop | 0, circle: f.mCircleType === 2 ? xstr(f.mCircleId) : "" }));
   state.boards.sort((a, b) => (b.subscribed - a.subscribed) || a.name.localeCompare(b.name));
   const u = await api("/rsPosted/getBoardsUnread").catch(() => ({}));
   state.bdUnread = (u && u.retval) || {};
@@ -3141,7 +3161,7 @@ function renderBoardList() {
   $("bdRows").innerHTML = list.length ? list.map((f) => "<div class='fr" + (f.id === state.bdCurrent ? " active" : "") +
     "' data-bd='" + esc(f.id) + "'>" + idAvatar({ id: f.id, name: f.name }) + "<div class='nm'><div>" + esc(f.name) +
     ((state.bdUnread || {})[f.id] ? "<span class='badge'>" + state.bdUnread[f.id] + "</span>" : "") +
-    "</div><small>" + (f.own ? "Your board" : f.subscribed ? "Subscribed" : "Not subscribed") +
+    "</div><small>" + (f.own ? "Your board" : f.subscribed ? "Subscribed" : "Not subscribed") + circleTag(f) +
     (f.posts ? " · " + f.posts + (f.posts === 1 ? " post" : " posts") : "") + "</small></div></div>").join("")
     : "<p class='empty'>" + (all.length ? "No match." : "No boards yet. They arrive from connected friends after a few minutes.") + "</p>";
   document.querySelectorAll("[data-bd]").forEach((el) => el.onclick = () => showBoard(el.dataset.bd));
@@ -3390,14 +3410,14 @@ pictureInput($("bdPic"), $("bdPicPrev"), 256, bdPic);
 pictureInput($("bdPostPic"), $("bdPostPicPrev"), 800, bdPostPic);
 $("bdNew").onclick = () => {
   $("bdName").value = ""; $("bdDesc").value = ""; bdPic.value = ""; $("bdPicPrev").removeAttribute("src"); $("bdPic").value = "";
-  setMsg($("bdMsg"), "", true); $("bdDialog").showModal(); $("bdName").focus();
+  setMsg($("bdMsg"), "", true); fillCircleSelect($("bdCircle"), $("bdNote")); $("bdDialog").showModal(); $("bdName").focus();
 };
 $("bdCancel").onclick = () => $("bdDialog").close();
 $("bdCreate").onclick = async () => {
   const name = $("bdName").value.trim();
   if (!name) return setMsg($("bdMsg"), "Enter a name", false);
   $("bdCreate").disabled = true; setMsg($("bdMsg"), "Generating keys…", true);
-  const r = await api("/rsPosted/createBoardV2", { board_name: name, board_description: $("bdDesc").value, board_image: bdPic.value })
+  const r = await api("/rsPosted/createBoardV2", { board_name: name, board_description: $("bdDesc").value, board_image: bdPic.value, circle_id: $("bdCircle").value })
     .catch((e) => ({ retval: false, errorMessage: String(e) }));
   $("bdCreate").disabled = false;
   if (!r.retval) return setMsg($("bdMsg"), r.errorMessage || "Could not create the board", false);
