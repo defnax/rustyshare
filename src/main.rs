@@ -319,7 +319,7 @@ async fn main() {
     let mut keys = Keyring::new();
     keys.parse(&rs_base_dir);
 
-    let (loc, location_path, ssl_key, (gxs_id_db, gxs_forum_db, gxs_channel_db, gxs_posted_db, gxs_trans_db, gxs_circles_db)) = loop {
+    let (loc, location_path, ssl_key, (gxs_id_db, gxs_forum_db, gxs_channel_db, gxs_posted_db, gxs_trans_db, gxs_circles_db, gxs_wire_db)) = loop {
         // pick location
         let loc = match select_location(&rs_base_dir, &keys) {
             Selection::Location(a) => a,
@@ -405,6 +405,7 @@ async fn main() {
         gxs_posted_db,
         gxs_trans_db,
         gxs_circles_db,
+        gxs_wire_db,
         peers_cfg,
         rs_base_dir.clone(),
         incoming_rx,

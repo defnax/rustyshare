@@ -385,6 +385,8 @@ pub fn create_circle(
         data,
         Some(owner),
         circle,
+        // GXS_SERV::GRP_OPTION_AUTHEN_AUTHOR_SIGN
+        AuthenFlags::from_bits_truncate(0x01),
     )
 }
 
@@ -392,6 +394,23 @@ pub fn create_circle(
 /// keys, new member list and publish time, signed again by admin and owner. Friends
 /// take the version with the newer publish time.
 pub fn update_circle(old: &GxsGroup, name: &str, owner: (&GxsId, &TlvPrivateRSAKey), invited: &[[u8; 16]]) -> Res<GxsGroup> {
+    let (admin, publish) = own_group_keys(old)?;
+    let data = circle_group_item(&[], invited);
+    build_own_group_with(
+        name,
+        GroupFlags::PRIVACY_PUBLIC,
+        SignFlags::GROUP_SIGN_PUBLISH_NONEREQ | SignFlags::AUTHOR_AUTHENTICATION_REQUIRED,
+        admin,
+        publish,
+        data,
+        Some(owner),
+        (old.circle_type.to_owned(), old.circle_id),
+        AuthenFlags::from_bits_truncate(0x01),
+    )
+}
+
+/// The admin and publish key pairs of one of our groups (for a new version of it).
+fn own_group_keys(old: &GxsGroup) -> Res<(KeyPair, KeyPair)> {
     let pair = |flag: TlvKeyFlags| -> Res<KeyPair> {
         let private = old
             .keys
@@ -413,18 +432,72 @@ pub fn update_circle(old: &GxsGroup, name: &str, owner: (&GxsId, &TlvPrivateRSAK
     let admin = pair(TlvKeyFlags::DISTRIBUTE_ADMIN)?;
     let publish = pair(TlvKeyFlags::DISTRIBUTE_PUBLISH)?;
     if admin.id.to_string() != old.group_id.to_string() {
-        return Err("the admin key doesn't match the circle id".into());
+        return Err("the admin key doesn't match the group id".into());
     }
-    let data = circle_group_item(&[], invited);
+    Ok((admin, publish))
+}
+
+/// `RsGxsWireGroupItem`: tagline (TLV 0x00b3), location (TLV 0x005c), headshot and
+/// masthead (`RsGxsImage`: u32 length + bytes each).
+pub fn wire_group_item(tagline: &str, location: &str, headshot: &[u8], masthead: &[u8]) -> Vec<u8> {
+    let mut body = tlv(TLV_TYPE_STR_DESCR, tagline.as_bytes());
+    body.extend(tlv(TLV_TYPE_STR_LOCATION, location.as_bytes()));
+    for img in [headshot, masthead] {
+        body.extend((img.len() as u32).to_be_bytes());
+        body.extend(img);
+    }
+    let mut data = vec![0x02, 0x02, 0x14, 0x02];
+    data.extend(((body.len() + 8) as u32).to_be_bytes());
+    data.extend(body);
+    data
+}
+
+/// A wire account, like RetroShare's WireGroupDialog: public, signed by its owner
+/// identity (anyone can see it; only the owner posts pulses in it).
+pub fn create_wire_group(
+    name: &str,
+    owner: (&GxsId, &TlvPrivateRSAKey),
+    tagline: &str,
+    location: &str,
+    headshot: &[u8],
+    masthead: &[u8],
+) -> Res<GxsGroup> {
+    let admin = generate_key_pair(TlvKeyFlags::DISTRIBUTE_ADMIN)?;
+    let publish = generate_key_pair(TlvKeyFlags::DISTRIBUTE_PUBLISH)?;
     build_own_group_with(
         name,
         GroupFlags::PRIVACY_PUBLIC,
         SignFlags::GROUP_SIGN_PUBLISH_NONEREQ | SignFlags::AUTHOR_AUTHENTICATION_REQUIRED,
         admin,
         publish,
-        data,
+        wire_group_item(tagline, location, headshot, masthead),
         Some(owner),
-        (old.circle_type.to_owned(), old.circle_id),
+        (GxsCircleType::Public, GxsCircleId::default()),
+        AuthenFlags::empty(),
+    )
+}
+
+/// A new version of our wire account (`p3Wire::editWire()`).
+pub fn update_wire_group(
+    old: &GxsGroup,
+    name: &str,
+    owner: (&GxsId, &TlvPrivateRSAKey),
+    tagline: &str,
+    location: &str,
+    headshot: &[u8],
+    masthead: &[u8],
+) -> Res<GxsGroup> {
+    let (admin, publish) = own_group_keys(old)?;
+    build_own_group_with(
+        name,
+        GroupFlags::PRIVACY_PUBLIC,
+        SignFlags::GROUP_SIGN_PUBLISH_NONEREQ | SignFlags::AUTHOR_AUTHENTICATION_REQUIRED,
+        admin,
+        publish,
+        wire_group_item(tagline, location, headshot, masthead),
+        Some(owner),
+        (GxsCircleType::Public, GxsCircleId::default()),
+        AuthenFlags::empty(),
     )
 }
 
@@ -447,6 +520,7 @@ fn build_own_group(
         group_data,
         None,
         (GxsCircleType::Public, GxsCircleId::default()),
+        AuthenFlags::empty(),
     )
 }
 
@@ -463,6 +537,7 @@ fn build_own_group_with(
     group_data: Vec<u8>,
     author: Option<(&GxsId, &TlvPrivateRSAKey)>,
     (circle_type, circle_id): (GxsCircleType, GxsCircleId),
+    authen_flags: AuthenFlags,
 ) -> Res<GxsGroup> {
     let group_id: GxsGroupId = admin.id.to_vec().into();
     let ts = now() as i64;
@@ -476,8 +551,7 @@ fn build_own_group_with(
         circle_type,
         circle_id,
         author_id: author.map(|(id, _)| *id).unwrap_or_default(),
-        // GXS_SERV::GRP_OPTION_AUTHEN_AUTHOR_SIGN (0x01) when there is an author
-        authen_flags: if author.is_some() { AuthenFlags::from_bits_truncate(0x01) } else { AuthenFlags::empty() },
+        authen_flags,
         sign_flags,
         subscribe_flags: SubscribeFlags::ADMIN | SubscribeFlags::SUBSCRIBED | SubscribeFlags::PUBLISH,
         hash: openssl::sha::sha1(&group_data).to_vec().into(),

@@ -56,6 +56,7 @@ impl CoreController {
         gxs_posted_db: GxsDatabase,
         gxs_trans_db: GxsDatabase,
         gxs_circles_db: GxsDatabase,
+        gxs_wire_db: GxsDatabase,
         peers_cfg: PeersCfg,
         base_dir: PathBuf,
         incoming_rx: UnboundedReceiver<IncomingConnection>,
@@ -68,6 +69,7 @@ impl CoreController {
         let gxs_shared_posted = Arc::new(GxsShared::new(core_tx.clone(), own_id.clone()));
         let gxs_shared_trans = Arc::new(GxsShared::new(core_tx.clone(), own_id.clone()));
         let gxs_shared_circles = Arc::new(GxsShared::new(core_tx.clone(), own_id.clone()));
+        let gxs_shared_wire = Arc::new(GxsShared::new(core_tx.clone(), own_id.clone()));
 
         let data_core = DataCore::new(
             keys,
@@ -79,6 +81,7 @@ impl CoreController {
             gxs_shared_posted.to_owned(),
             gxs_shared_trans.to_owned(),
             gxs_shared_circles.to_owned(),
+            gxs_shared_wire.to_owned(),
             peers_cfg,
             base_dir,
         )
@@ -93,6 +96,7 @@ impl CoreController {
             (gxs_posted_db, gxs_shared_posted),
             (gxs_trans_db, gxs_shared_trans),
             (gxs_circles_db, gxs_shared_circles),
+            (gxs_wire_db, gxs_shared_wire),
         )
         .await;
 

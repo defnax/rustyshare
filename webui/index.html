@@ -606,6 +606,117 @@ body.rowDrag { cursor: row-resize; user-select: none; }
 .cPeople td { padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .cPeople .who { display: flex; align-items: center; gap: 8px; }
 .cPeople td.act { text-align: right; white-space: nowrap; }
+/* --- wire: a twitter like page ------------------------------------------------ */
+#wire { --wb: #1d9bf0; --wlike: #f91880; --wrep: #00ba7c; }
+.wire { display: flex; gap: 0; height: calc(100vh - 53px - var(--sb)); background: var(--panel); }
+main:has(section.active .wire) { padding: 0; }
+:where(#wire :not(.wAv) > svg) { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.wLeft { flex: 0 0 auto; display: flex; padding: 0 12px 0 8px; overflow-y: auto; }
+.wLeftIn { width: 250px; display: flex; flex-direction: column; gap: 4px; }
+.wLogo { color: var(--wb); padding: 10px 12px 8px; } #wire .wLogo svg { width: 34px; height: 34px; stroke-width: 2.2; }
+.wNav { display: flex; align-items: center; gap: 16px; padding: 11px 14px; border: 0; background: none; color: var(--text); font: inherit; font-size: 18px; border-radius: 999px; cursor: pointer; width: fit-content; }
+.wNav:hover { background: var(--code); }
+.wNav.on { font-weight: 700; }
+.wNav.on svg { stroke-width: 2.6; }
+.wBtn { background: var(--wb) !important; border-color: var(--wb) !important; color: #fff !important; border-radius: 999px !important; font-weight: 700; }
+.wBtn:disabled { opacity: .5; }
+.wBig { width: 92%; padding: 15px; font-size: 17px; margin: 12px 0; box-shadow: 0 2px 8px color-mix(in srgb, var(--wb) 35%, transparent); }
+.wMe { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 999px; cursor: pointer; min-width: 0; }
+.wMe:hover { background: var(--code); }
+.wMe .t { min-width: 0; font-size: 14px; line-height: 1.25; } .wMe .t div, .wMe .t small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wMe small { color: var(--muted); }
+.wMain { flex: 1 1 600px; min-width: 0; border-left: 1px solid var(--line); border-right: 1px solid var(--line); background: var(--panel); overflow-y: auto; position: relative; }
+.wHead { position: sticky; top: 0; z-index: 3; background: color-mix(in srgb, var(--panel) 85%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+.wHead .ttl { display: flex; align-items: center; gap: 22px; padding: 10px 16px; min-height: 53px; }
+.wHead h2 { margin: 0; font-size: 20px; } .wHead small { color: var(--muted); display: block; font-size: 13px; }
+.wHead .back { border: 0; background: none; color: var(--text); cursor: pointer; border-radius: 50%; padding: 6px; display: grid; }
+.wHead .back:hover { background: var(--code); }
+.wTabs { display: flex; } .wTabs button { flex: 1; border: 0; background: none; color: var(--muted); font: inherit; font-size: 15px; padding: 15px 0 0; cursor: pointer; }
+.wTabs button:hover { background: var(--code); }
+.wTabs button span { display: inline-block; padding-bottom: 12px; border-bottom: 4px solid transparent; }
+.wTabs button.on { color: var(--text); font-weight: 700; } .wTabs button.on span { border-color: var(--wb); }
+.wRight { flex: 0 0 380px; padding: 6px 12px 0 28px; overflow-y: auto; }
+.wRight .wCard { background: var(--code); border: 0; } .wRight .wAcc:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.wSearchBox { border-radius: 999px !important; padding: 11px 18px !important; background: var(--code) !important; margin: 4px 0 14px; }
+.wCard { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); overflow: hidden; }
+.wCard h3 { font-size: 19px; margin: 0; padding: 12px 16px; }
+.wFoot { padding: 0 6px; }
+.wAcc { display: flex; align-items: center; gap: 10px; padding: 12px 16px; cursor: pointer; }
+.wAcc:hover { background: var(--code); }
+.wAcc .t { flex: 1; min-width: 0; line-height: 1.25; } .wAcc .t b, .wAcc .t small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wAcc small { color: var(--muted); } .wAcc p { margin: 4px 0 0; font-size: 14px; white-space: normal; }
+.wFollow { border-radius: 999px; padding: 6px 16px; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; border: 1px solid var(--text); background: var(--text); color: var(--panel); white-space: nowrap; }
+.wFollow.on { background: none; color: var(--text); border-color: var(--line); }
+.wFollow.on:hover { color: var(--wlike); border-color: var(--wlike); }
+.wFollow.on:hover span { display: none; } .wFollow.on:hover::after { content: "Unfollow"; }
+.wAv { width: 40px; height: 40px; border-radius: 50%; overflow: hidden; flex-shrink: 0; background: var(--code); display: grid; place-items: center; }
+.wAv img, .wAv svg { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wAv.big { width: 134px; height: 134px; border: 4px solid var(--panel); }
+.wAv.mid { width: 48px; height: 48px; }
+.wCompose { display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.wCompose .grow { flex: 1; min-width: 0; }
+.wCompose textarea, .wSearchBox, #wAccDialog input { font-family: inherit !important; }
+.wCompose textarea { border: 0 !important; background: none !important; font-size: 20px; resize: none; padding: 8px 0 !important; min-height: 56px; box-shadow: none !important; outline: none; width: 100%; }
+.wCompose .bar { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 4px; }
+.wIcon { border: 0; background: none; color: var(--wb); border-radius: 50%; padding: 7px; cursor: pointer; display: grid; }
+.wIcon svg { width: 20px; height: 20px; }
+.wIcon:hover { background: color-mix(in srgb, var(--wb) 12%, transparent); }
+.wCount { margin-left: auto; color: var(--muted); font-size: 13px; padding: 0 8px; }
+.wCount.bad { color: var(--wlike); }
+.wPics { max-width: 640px; display: grid; gap: 2px; border-radius: 16px; overflow: hidden; margin-top: 12px; border: 1px solid var(--line); }
+.wPics.n2, .wPics.n3, .wPics.n4 { grid-template-columns: 1fr 1fr; }
+.wPics.n3 img:first-child { grid-row: span 2; }
+.wPics img { width: 100%; height: 100%; max-height: 510px; object-fit: cover; display: block; cursor: zoom-in; }
+.wPics.n2 img, .wPics.n3 img, .wPics.n4 img { height: 180px; }
+.wPics.n3 img:first-child { height: 362px; }
+.wDraftPics { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.wDraftPics div { position: relative; } .wDraftPics img { width: 110px; height: 110px; object-fit: cover; border-radius: 14px; display: block; }
+.wDraftPics button { position: absolute; top: 4px; left: 4px; border: 0; border-radius: 50%; width: 26px; height: 26px; background: rgba(15,20,25,.75); color: #fff; cursor: pointer; }
+.wPulse { display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.wPulse:hover { background: color-mix(in srgb, var(--code) 55%, transparent); }
+.wPulse .grow { flex: 1; min-width: 0; }
+.wPulse .who { display: flex; align-items: baseline; gap: 4px; font-size: 15px; min-width: 0; }
+.wPulse .who b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; } .wPulse .who b:hover { text-decoration: underline; }
+.wPulse .who span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wPulse .txt { font-size: 15px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
+.wDlg .wPics img { max-height: 220px; }
+.wPulse .txt a, .wFocus .txt a, .wQuote .txt a { color: var(--wb); text-decoration: none; } .wPulse .txt a:hover { text-decoration: underline; }
+.wPulse .ctx { color: var(--muted); font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 8px; margin: -2px 0 4px 28px; }
+.wPulse .ctx svg { width: 16px; height: 16px; }
+.wPulse .to { color: var(--muted); font-size: 15px; } .wPulse .to a { color: var(--wb); }
+.wQuote { border: 1px solid var(--line); border-radius: 16px; padding: 10px 12px; margin-top: 10px; font-size: 14px; }
+.wQuote .who { font-size: 14px; } .wQuote .wPics { margin-top: 8px; }
+.wActs { display: flex; justify-content: space-between; max-width: 425px; margin-top: 10px; margin-left: -8px; }
+.wAct { display: flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; padding: 0; }
+.wAct i { display: grid; padding: 7px; border-radius: 50%; } .wAct svg { width: 19px; height: 19px; }
+.wAct.reply:hover { color: var(--wb); } .wAct.reply:hover i { background: color-mix(in srgb, var(--wb) 12%, transparent); }
+.wAct.rep:hover, .wAct.rep.on { color: var(--wrep); } .wAct.rep:hover i { background: color-mix(in srgb, var(--wrep) 12%, transparent); }
+.wAct.like:hover, .wAct.like.on { color: var(--wlike); } .wAct.like:hover i { background: color-mix(in srgb, var(--wlike) 12%, transparent); }
+#wire .wAct.like.on svg { fill: var(--wlike); }
+.wFocus { padding: 12px 16px 0; border-bottom: 1px solid var(--line); }
+.wFocus .txt { font-size: 17px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; margin: 12px 0; }
+.wFocus .when { color: var(--muted); font-size: 15px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.wFocus .stats { display: flex; gap: 20px; padding: 14px 0; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--muted); } .wFocus .stats b { color: var(--text); }
+.wFocus .wActs { max-width: none; justify-content: space-around; margin: 0; padding: 4px 0; }
+.wFocus .wAct svg { width: 22px; height: 22px; }
+.wBanner { height: 200px; background: linear-gradient(120deg, color-mix(in srgb, var(--wb) 55%, #000) , var(--wb)); background-size: cover; background-position: center; display: grid; place-items: center; }
+#wAccDialog .wBanner { height: 140px; border-radius: 12px; }
+.wAccAv { display: flex; align-items: flex-end; gap: 12px; margin: -50px 0 0 16px; }
+.wAccAv .wAv.big { width: 100px; height: 100px; }
+.wProf { padding: 0 16px 12px; }
+.wProf .top { display: flex; justify-content: space-between; align-items: flex-start; margin-top: -70px; }
+.wProf .top .btns { margin-top: 82px; }
+.wProf h2 { margin: 6px 0 0; font-size: 20px; } .wProf .handle { color: var(--muted); font-size: 15px; }
+.wProf .bio { font-size: 15px; margin: 12px 0; white-space: pre-wrap; }
+.wProf .meta { display: flex; gap: 16px; color: var(--muted); font-size: 15px; flex-wrap: wrap; }
+.wProf .meta b { color: var(--text); }
+.wEmpty { padding: 40px 30px; text-align: center; color: var(--muted); }
+.wEmpty h3 { color: var(--text); font-size: 28px; margin: 0 0 8px; }
+.wDlg { padding: 0; } .wDlg #wReplyTo .wPulse { border-bottom: 0; cursor: default; } .wDlg #wReplyTo .wPulse:hover { background: none; }
+#wImgView { position: fixed; inset: 0; background: rgba(0,0,0,.88); display: grid; place-items: center; z-index: 50; cursor: zoom-out; }
+#wImgView img { max-width: 94vw; max-height: 94vh; }
+@media (max-width: 1250px) { .wRight { display: none; } }
+@media (max-width: 900px) { .wLeft { flex: 0 0 74px; min-width: 0; padding: 0 6px; } .wLeftIn { width: auto; } .wNav span, .wMe .t { display: none; } .wBig { width: 54px; height: 54px; padding: 0; font-size: 0; } .wBig::after { content: "+"; font-size: 26px; } }
 .tsRecent { display: flex; flex-wrap: wrap; gap: 6px; }
 .tsRecent button { border: 1px solid var(--line); background: var(--code); color: var(--text); border-radius: 14px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
 .tsRecent button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
@@ -719,6 +830,7 @@ body.rowDrag { cursor: row-resize; user-select: none; }
     <button data-tab="forums">Forums</button>
     <button data-tab="channels">Channels</button>
     <button data-tab="boards">Boards</button>
+    <button data-tab="wire">Wire</button>
     <button data-tab="files" id="filesTab">Files</button>
     <button data-tab="settings">Settings</button>
   </nav>
@@ -925,6 +1037,45 @@ body.rowDrag { cursor: row-resize; user-select: none; }
       </div>
     </section>
 
+    <section id="wire">
+      <dialog id="wAccDialog" class="wideDialog">
+        <h3 id="wAccTitle">Create your Wire account</h3>
+        <div class="wBanner" id="wAccBanner"><button class="btn ghost" id="wAccBannerBtn">Add a banner</button></div>
+        <div class="wAccAv"><div class="wAv big" id="wAccAv"></div><button class="link" id="wAccAvBtn">Change picture</button></div>
+        <div class="form" style="margin-top:12px">
+          <label>Name</label><input id="wAccName" maxlength="60" placeholder="Your name on the Wire">
+          <label>Identity</label><select id="wAccId"></select>
+          <label>Bio</label><input id="wAccTag" maxlength="160" placeholder="Tell the world who you are">
+          <label>Location</label><input id="wAccLoc" maxlength="60" placeholder="Where you are (optional)">
+        </div>
+        <input type="file" id="wAccFile" accept="image/*" hidden>
+        <div class="row"><span class="msg" id="wAccMsg"></span></div>
+        <div class="row dlgButtons"><button class="btn ghost" id="wAccCancel">Cancel</button><button class="btn wBtn" id="wAccSave">Create</button></div>
+      </dialog>
+      <dialog id="wReplyDialog" class="wideDialog wDlg">
+        <div id="wReplyTo"></div>
+        <div class="wCompose" id="wReplyBox"></div>
+      </dialog>
+      <div class="wire">
+        <aside class="wLeft"><div class="wLeftIn">
+          <div class="wLogo"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17c3-1 4-6 7-6s3 4 6 4 4-3 5-5"/><path d="M3 11c3-1 4-6 7-6s3 4 6 4 4-3 5-5" opacity=".45"/></svg></div>
+          <button class="wNav" data-wv="home"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg><span>Home</span></button>
+          <button class="wNav" data-wv="explore"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span>Explore</span></button>
+          <button class="wNav" data-wv="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg><span>Profile</span></button>
+          <button class="btn wBtn wBig" id="wPulseBtn">Pulse</button>
+          <div class="wMe" id="wMe"></div>
+        </div></aside>
+        <div class="wMain">
+          <div class="wHead" id="wHead"></div>
+          <div id="wBody"></div>
+        </div>
+        <aside class="wRight">
+          <input id="wSearch" class="wSearchBox" placeholder="Search Wire accounts">
+          <div class="wCard" id="wWho"></div>
+          <p class="note wFoot">The Wire is RetroShare's Twitter: you see the pulses of the accounts you follow, and they reach you through your friends.</p>
+        </aside>
+      </div>
+    </section>
     <section id="boards">
       <dialog id="bdDialog">
         <h3>Create board</h3>
@@ -1336,8 +1487,8 @@ function sslIdFromInvite(b64) {
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
   document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("active", x === b));
   document.querySelectorAll("section").forEach((s) => s.classList.toggle("active", s.id === b.dataset.tab));
-  document.querySelector("main").classList.toggle("wide", ["home", "chat", "pm", "mail", "friends", "ids", "forums", "channels", "boards", "settings", "files"].includes(b.dataset.tab));
-  ({ files: openFiles, friends: loadFriends, pm: openPmTab, chat: loadLobbies, ids: loadIdentities, forums: loadForums, channels: loadChannels, boards: loadBoards, mail: loadMail, settings: () => { loadSettings(); loadDcPermission(); } }[b.dataset.tab] || (() => {}))();
+  document.querySelector("main").classList.toggle("wide", ["home", "chat", "pm", "mail", "friends", "ids", "forums", "channels", "boards", "wire", "settings", "files"].includes(b.dataset.tab));
+  ({ wire: openWire, files: openFiles, friends: loadFriends, pm: openPmTab, chat: loadLobbies, ids: loadIdentities, forums: loadForums, channels: loadChannels, boards: loadBoards, mail: loadMail, settings: () => { loadSettings(); loadDcPermission(); } }[b.dataset.tab] || (() => {}))();
 }));
 
 // --- home ------------------------------------------------------------------
@@ -1811,6 +1962,336 @@ $("cdSave").onclick = async () => {
   loadCircles();
 };
 setTimeout(() => { try { if (localStorage.getItem("rustyshare.peopleTab") === "circles") setPeopleTab("circles"); } catch (e) {} }, 0);
+
+// --- the wire (rsWire): a twitter like page ----------------------------------------
+const W = { accounts: {}, me: null, view: { kind: "home" }, pulses: [], draft: [], replyDraft: [], timer: null };
+const WI = {
+  reply: "<svg viewBox='0 0 24 24'><path d='M4 12a8 7 0 0 1 8-7h0a8 7 0 0 1 0 14H9l-5 3v-4.5A7 7 0 0 1 4 12z'/></svg>",
+  rep: "<svg viewBox='0 0 24 24'><path d='M7 4 3 8l4 4'/><path d='M3 8h12a4 4 0 0 1 4 4v1'/><path d='m17 20 4-4-4-4'/><path d='M21 16H9a4 4 0 0 1-4-4v-1'/></svg>",
+  like: "<svg viewBox='0 0 24 24'><path d='M12 20s-7.5-4.6-9-9.3C2 7.4 4.2 4.5 7.3 4.5c1.9 0 3.5 1 4.7 2.6 1.2-1.6 2.8-2.6 4.7-2.6 3.1 0 5.3 2.9 4.3 6.2C19.5 15.4 12 20 12 20z'/></svg>",
+  img: "<svg viewBox='0 0 24 24'><rect x='3' y='4' width='18' height='16' rx='3'/><circle cx='9' cy='10' r='2'/><path d='m21 16-5-5-9 9'/></svg>",
+  emoji: "<svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='9'/><path d='M8.5 14.5a4.5 4.5 0 0 0 7 0'/><path d='M9 9.5h.01M15 9.5h.01'/></svg>",
+  back: "<svg viewBox='0 0 24 24'><path d='M19 12H5m6-6-6 6 6 6'/></svg>",
+  pin: "<svg viewBox='0 0 24 24' style='width:18px;height:18px'><path d='M12 21s-6-5.3-6-11a6 6 0 0 1 12 0c0 5.7-6 11-6 11z'/><circle cx='12' cy='10' r='2'/></svg>",
+  cal: "<svg viewBox='0 0 24 24' style='width:18px;height:18px'><rect x='3' y='5' width='18' height='16' rx='2'/><path d='M3 10h18M8 3v4M16 3v4'/></svg>",
+};
+const MAX_PULSE = 280;
+const ownAccounts = () => Object.values(W.accounts).filter((a) => a.own);
+const wAv = (acc, cls, authorId) => "<div class='wAv" + (cls ? " " + cls : "") + "'>" + (acc && acc.headshot ? "<img src='" + acc.headshot + "' alt=''>" : identiconSvg((acc && acc.authorId) || authorId || "0")) + "</div>";
+function wAgo(ts) {
+  const s = Date.now() / 1000 - ts;
+  if (s < 60) return Math.max(1, Math.floor(s)) + "s";
+  if (s < 3600) return Math.floor(s / 60) + "m";
+  if (s < 86400) return Math.floor(s / 3600) + "h";
+  const d = new Date(ts * 1000);
+  return d.toLocaleDateString(undefined, d.getFullYear() === new Date().getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+}
+const wHandle = (a, name) => "@" + String(name || (a && a.authorName) || "anon").replace(/\s+/g, "").toLowerCase();
+// #tags, @mentions and links, like twitter
+function wText(t) {
+  return esc(t).replace(/(https?:\/\/[^\s<]+)/g, "<a href='$1' target='_blank' rel='noopener'>$1</a>")
+    .replace(/(^|\s)([#@][\w\u00c0-\uffff]+)/g, "$1<a href='#' data-wtag='$2'>$2</a>");
+}
+function wPics(list) {
+  if (!list || !list.length) return "";
+  return "<div class='wPics n" + Math.min(4, list.length) + "'>" + list.slice(0, 4).map((u) => "<img src='" + u + "' data-wimg alt=''>").join("") + "</div>";
+}
+async function openWire() {
+  clearInterval(W.timer);
+  W.timer = setInterval(() => { if ($("wire").classList.contains("active") && !document.querySelector("#wire dialog[open]") && ["home", "profile", "thread"].includes(W.view.kind) && !wDrafting()) wRender(true); }, 20000);
+  if (!state.identities || !state.identities.length) await loadIdentities().catch(() => {});
+  await wLoadAccounts();
+  if (!ownAccounts().length && W.view.kind === "home") return wShow({ kind: "welcome" });
+  wRender();
+}
+const wDrafting = () => { const t = document.querySelector("#wBody .wCompose textarea"); return t && (t.value.trim() || W.draft.length); };
+async function wLoadAccounts() {
+  const r = await api("/rsWire/getGroups").catch(() => null);
+  W.accounts = {};
+  for (const a of (r && r.groups) || []) W.accounts[a.id] = a;
+  const own = ownAccounts();
+  let saved = null; try { saved = localStorage.getItem("rustyshare.wireMe"); } catch (e) {}
+  W.me = own.find((a) => a.id === saved) ? saved : own.length ? own[0].id : null;
+  const me = W.accounts[W.me];
+  $("wMe").innerHTML = me ? wAv(me) + "<div class='t'><div><b>" + esc(me.name) + "</b></div><small>" + esc(wHandle(me)) + "</small></div>" +
+    (own.length > 1 ? "<span class='note'>⇅</span>" : "") : "";
+  $("wMe").onclick = () => {
+    if (own.length < 2) return me && wShow({ kind: "profile", id: me.id });
+    const i = own.findIndex((a) => a.id === W.me);
+    W.me = own[(i + 1) % own.length].id;
+    try { localStorage.setItem("rustyshare.wireMe", W.me); } catch (e) {}
+    wLoadAccounts().then(() => wRender());
+  };
+  wRenderWho();
+}
+function wRenderWho() {
+  const q = $("wSearch").value.trim().toLowerCase();
+  const all = Object.values(W.accounts).filter((a) => !a.own);
+  const list = q ? all.filter((a) => a.name.toLowerCase().includes(q) || (a.authorName || "").toLowerCase().includes(q) || (a.tagline || "").toLowerCase().includes(q))
+    : all.filter((a) => !a.following).sort((a, b) => (b.lastPost || 0) - (a.lastPost || 0)).slice(0, 5);
+  $("wWho").innerHTML = "<h3>" + (q ? "Accounts" : "Who to follow") + "</h3>" +
+    (list.length ? list.map(wAccRow).join("") : "<p class='note' style='padding:0 16px 12px'>" + (q ? "No account found." : all.length ? "You follow everyone you know." : "No Wire accounts yet. They come from your friends.") + "</p>");
+  wBindAccRows($("wWho"));
+}
+$("wSearch").oninput = wRenderWho;
+const wAccRow = (a, bio) => "<div class='wAcc' data-wacc='" + a.id + "'>" + wAv(a) + "<div class='t'><b>" + esc(a.name) + "</b><small>" + esc(wHandle(a)) + "</small>" +
+  (bio && a.tagline ? "<p>" + wText(a.tagline) + "</p>" : "") + "</div>" + (a.own ? "" : wFollowBtn(a)) + "</div>";
+const wFollowBtn = (a) => "<button class='wFollow" + (a.following ? " on" : "") + "' data-wfollow='" + a.id + "'><span>" + (a.following ? "Following" : "Follow") + "</span></button>";
+function wBindAccRows(root) {
+  root.querySelectorAll("[data-wacc]").forEach((el) => el.onclick = (e) => { if (!e.target.closest("[data-wfollow]")) wShow({ kind: "profile", id: el.dataset.wacc }); });
+  root.querySelectorAll("[data-wfollow]").forEach((b) => b.onclick = async (e) => {
+    e.stopPropagation();
+    const a = W.accounts[b.dataset.wfollow]; if (!a) return;
+    b.disabled = true;
+    const r = await api("/rsWire/follow", { groupId: a.id, follow: !a.following }).catch(() => null);
+    if (r && r.retval) a.following = !a.following;
+    wRenderWho();
+    if (W.view.kind === "profile" || W.view.kind === "explore") wRender(true);
+  });
+}
+function wShow(view) { W.view = view; $("wBody").scrollTop = 0; $("wire").querySelector(".wMain").scrollTop = 0; wRender(); }
+document.querySelectorAll("#wire [data-wv]").forEach((b) => b.onclick = () => {
+  if (b.dataset.wv === "me") { const me = W.accounts[W.me]; return me ? wShow({ kind: "profile", id: me.id }) : wShow({ kind: "welcome" }); }
+  wShow({ kind: b.dataset.wv });
+});
+function wHeadHtml(title, sub, back) {
+  return "<div class='ttl'>" + (back ? "<button class='back' id='wBack' title='Back'>" + WI.back + "</button>" : "") + "<div><h2>" + title + "</h2>" + (sub ? "<small>" + sub + "</small>" : "") + "</div></div>";
+}
+async function wRender(quiet) {
+  const v = W.view;
+  document.querySelectorAll("#wire [data-wv]").forEach((b) => b.classList.toggle("on", b.dataset.wv === v.kind || (b.dataset.wv === "me" && v.kind === "profile" && v.id === W.me)));
+  if (v.kind === "welcome") {
+    $("wHead").innerHTML = wHeadHtml("Wire");
+    $("wBody").innerHTML = "<div class='wEmpty'><h3>Welcome to the Wire</h3><p>Short posts — pulses — from the people you follow, passed on from friend to friend like everything in RetroShare. Pick a name, a picture and say hello.</p>" +
+      "<button class='btn wBtn wBig' style='width:auto;padding:12px 28px' id='wCreateAcc'>Create your account</button></div>";
+    $("wCreateAcc").onclick = () => wAccountDialog(null);
+    return;
+  }
+  if (v.kind === "explore") {
+    $("wHead").innerHTML = wHeadHtml("Explore", "All Wire accounts you know");
+    const all = Object.values(W.accounts).sort((a, b) => (b.lastPost || 0) - (a.lastPost || 0));
+    $("wBody").innerHTML = all.length ? all.map((a) => wAccRow(a, true)).join("") : "<div class='wEmpty'><h3>Nothing to see yet</h3><p>Wire accounts reach you from your friends.</p></div>";
+    wBindAccRows($("wBody"));
+    return;
+  }
+  if (!quiet) $("wBody").innerHTML = "<p class='empty' style='padding:20px'>Loading…</p>";
+  let req = { mode: "home" };
+  if (v.kind === "profile") req = { mode: "group", groupId: v.id };
+  if (v.kind === "thread") req = { mode: "thread", groupId: v.group, msgId: v.id };
+  const r = await api("/rsWire/timeline", req).catch(() => null);
+  if (W.view !== v) return;
+  for (const [id, a] of Object.entries((r && r.accounts) || {})) W.accounts[id] = Object.assign(W.accounts[id] || {}, a, { masthead: (W.accounts[id] || {}).masthead || a.masthead });
+  const pulses = (r && r.pulses) || [];
+  W.pulses = pulses;
+  const keep = $("wire").querySelector(".wMain").scrollTop;
+  if (v.kind === "home") {
+    $("wHead").innerHTML = wHeadHtml("Home");
+    $("wBody").innerHTML = (W.me ? wComposeHtml("wNew", "What is happening?!") : "") +
+      (pulses.length ? pulses.map(wPulseHtml).join("") : "<div class='wEmpty'><h3>Welcome!</h3><p>This is where you see the pulses of the accounts you follow. Find some in Explore.</p></div>");
+    if (W.me) wBindCompose("wNew", W.draft, {});
+  } else if (v.kind === "profile") {
+    const a = W.accounts[v.id] || { id: v.id, name: "?" };
+    if (!a.masthead && a.hasMasthead) api("/rsWire/getGroup", { groupId: a.id }).then((g) => { if (g && g.retval) { a.masthead = g.group.masthead; if (W.view === v) wRender(true); } }).catch(() => {});
+    const tab = v.tab || "pulses";
+    const shown = pulses.filter((p) => tab === "pulses" ? (p.kind === "original" || p.kind === "republish") : tab === "replies" ? p.kind === "reply" : p.kind === "like");
+    $("wHead").innerHTML = wHeadHtml(esc(a.name), pulses.filter((p) => p.kind !== "like").length + " pulses", true);
+    $("wBody").innerHTML = "<div class='wBanner' style='" + (a.masthead ? "background-image:url(" + a.masthead + ")" : "") + "'></div>" +
+      "<div class='wProf'><div class='top'>" + wAv(a, "big") + "<div class='btns'>" + (a.own ? "<button class='wFollow on' id='wEditAcc' style='--x:0'><span>Edit profile</span></button>" : wFollowBtn(a)) + "</div></div>" +
+      "<h2>" + esc(a.name) + "</h2><div class='handle'>" + esc(wHandle(a)) + "</div>" + (a.tagline ? "<div class='bio'>" + wText(a.tagline) + "</div>" : "<div style='height:12px'></div>") +
+      "<div class='meta'>" + (a.location ? "<span>" + WI.pin + " " + esc(a.location) + "</span>" : "") + (a.created ? "<span>" + WI.cal + " Joined " + esc(new Date(a.created * 1000).toLocaleDateString(undefined, { month: "long", year: "numeric" })) + "</span>" : "") + "</div></div>" +
+      "<div class='wTabs' style='border-bottom:1px solid var(--line)'>" + [["pulses", "Pulses"], ["replies", "Replies"], ["likes", "Likes"]].map(([k, l]) => "<button data-wtab='" + k + "' class='" + (k === tab ? "on" : "") + "'><span>" + l + "</span></button>").join("") + "</div>" +
+      (a.own || a.following ? "" : "<p class='note' style='padding:10px 16px;margin:0;border-bottom:1px solid var(--line)'>Follow " + esc(a.name) + " to get all their pulses from your friends.</p>") +
+      (shown.length ? shown.map(wPulseHtml).join("") : "<div class='wEmpty'><h3>" + (tab === "likes" ? "No likes yet" : tab === "replies" ? "No replies yet" : "No pulses yet") + "</h3></div>");
+    $("wBody").querySelectorAll("[data-wtab]").forEach((b) => b.onclick = () => { v.tab = b.dataset.wtab; wRender(true); });
+    if ($("wEditAcc")) $("wEditAcc").onclick = () => wAccountDialog(a);
+    wBindAccRows($("wBody"));
+    $("wBody").querySelectorAll(".wProf [data-wfollow]").forEach((b) => b.onclick = async () => { b.disabled = true; await api("/rsWire/follow", { groupId: a.id, follow: !a.following }).catch(() => null); a.following = !a.following; wRenderWho(); wRender(true); });
+  } else if (v.kind === "thread") {
+    const main = pulses.find((p) => p.id === v.id);
+    $("wHead").innerHTML = wHeadHtml("Pulse", "", true);
+    $("wBody").innerHTML = main ? wFocusHtml(main) + (W.me ? wComposeHtml("wThreadReply", "Pulse your reply", "Reply") : "") + pulses.filter((p) => p !== main).map(wPulseHtml).join("")
+      : "<div class='wEmpty'><h3>This pulse is not here (yet)</h3><p>Follow its account to get it from your friends.</p></div>";
+    if (main && W.me) wBindCompose("wThreadReply", [], { type: "reply", parent: main });
+  }
+  if ($("wBack")) $("wBack").onclick = () => wShow(W.prev && W.prev !== v ? W.prev : { kind: "home" });
+  if (quiet) $("wire").querySelector(".wMain").scrollTop = keep;
+  wBindPulses($("wBody"));
+}
+function wPulseHtml(p) {
+  const a = W.accounts[p.groupId] || { name: p.groupName || "?", authorId: p.authorId };
+  const head = (acc, pp) => "<div class='who'><b data-wacc='" + esc(pp.groupId) + "'>" + esc(acc.name || pp.groupName || "?") + "</b><span>" + esc(wHandle(acc, pp.authorName)) + " · " + wAgo(pp.ts) + "</span></div>";
+  if (p.kind === "republish" && p.ref) {
+    const ra = W.accounts[p.ref.groupId] || { name: p.ref.groupName, authorId: p.ref.authorId };
+    const r = { groupId: p.ref.groupId, groupName: p.ref.groupName, authorName: p.ref.authorName, ts: p.ref.ts };
+    return "<div class='wPulse' data-wpulse='" + esc(p.ref.id) + "' data-wg='" + esc(p.ref.groupId) + "' data-wself='" + esc(p.id) + "' data-wselfg='" + esc(p.groupId) + "'>" +
+      "<div style='width:100%'><div class='ctx'>" + WI.rep + (p.own ? "You" : esc(a.name)) + " republished</div><div style='display:flex;gap:12px'>" + wAv(ra, "", p.ref.authorId) + "<div class='grow'>" + head(ra, r) +
+      (p.text ? "<div class='txt'>" + wText(p.text) + "</div><div class='wQuote'>" + head(ra, r) + "<div class='txt'>" + wText(p.ref.text) + "</div>" + wPics(p.ref.pictures) + "</div>"
+        : "<div class='txt'>" + wText(p.ref.text) + "</div>" + wPics(p.ref.pictures)) + wActsHtml(p) + "</div></div></div></div>";
+  }
+  return "<div class='wPulse' data-wpulse='" + esc(p.id) + "' data-wg='" + esc(p.groupId) + "'>" + wAv(a, "", p.authorId) + "<div class='grow'>" + head(a, p) +
+    (p.kind === "reply" && p.ref ? "<div class='to'>Replying to <a href='#' data-wacc='" + esc(p.ref.groupId) + "'>" + esc(wHandle(W.accounts[p.ref.groupId], p.ref.authorName || p.ref.groupName)) + "</a></div>" : "") +
+    (p.kind === "like" && p.ref ? "<div class='to'>♥ liked a pulse of <a href='#' data-wacc='" + esc(p.ref.groupId) + "'>" + esc(p.ref.groupName) + "</a></div><div class='wQuote'><div class='txt'>" + wText(p.ref.text) + "</div></div>" : "") +
+    (p.text ? "<div class='txt'>" + wText(p.text) + "</div>" : "") + wPics(p.images) + (p.partial ? "<div class='note'>Follow " + esc(p.groupName) + " to see the whole reply.</div>" : wActsHtml(p)) + "</div></div>";
+}
+const wActsHtml = (p) => "<div class='wActs'>" +
+  "<button class='wAct reply' data-wact='reply' title='Reply'><i>" + WI.reply + "</i>" + (p.replies || "") + "</button>" +
+  "<button class='wAct rep" + (p.republished ? " on" : "") + "' data-wact='republish' title='Republish'><i>" + WI.rep + "</i>" + (p.republishes || "") + "</button>" +
+  "<button class='wAct like" + (p.liked ? " on" : "") + "' data-wact='like' title='" + (p.liked ? "You like this" : "Like") + "'><i>" + WI.like + "</i>" + (p.likes || "") + "</button>" +
+  "<span style='width:60px'></span></div>";
+function wFocusHtml(p) {
+  const a = W.accounts[p.groupId] || { name: p.groupName, authorId: p.authorId };
+  return "<div class='wFocus' data-wpulse='" + esc(p.id) + "' data-wg='" + esc(p.groupId) + "'><div class='wAcc' style='padding:0;cursor:default' data-wacc='" + esc(p.groupId) + "'>" + wAv(a, "", p.authorId) + "<div class='t'><b>" + esc(a.name) + "</b><small>" + esc(wHandle(a, p.authorName)) + "</small></div>" + (a.own ? "" : wFollowBtn(a)) + "</div>" +
+    (p.kind === "reply" && p.ref ? "<div class='to note' style='margin-top:8px'>Replying to <a href='#' data-wpulsel='" + esc(p.ref.id) + "' data-wg='" + esc(p.ref.groupId) + "'>" + esc(wHandle(W.accounts[p.ref.groupId], p.ref.authorName || p.ref.groupName)) + "</a></div>" : "") +
+    "<div class='txt'>" + wText(p.text) + "</div>" + wPics(p.images) +
+    "<div class='when'>" + esc(new Date(p.ts * 1000).toLocaleString(undefined, { hour: "numeric", minute: "2-digit", month: "short", day: "numeric", year: "numeric" })) + "</div>" +
+    (p.republishes || p.likes ? "<div class='stats'>" + (p.republishes ? "<span><b>" + p.republishes + "</b> Republishes</span>" : "") + (p.likes ? "<span><b>" + p.likes + "</b> Likes</span>" : "") + "</div>" : "") +
+    wActsHtml(p).replace("<span style='width:60px'></span>", "") + "</div>";
+}
+function wBindPulses(root) {
+  root.querySelectorAll("[data-wpulse]").forEach((el) => el.onclick = (e) => {
+    if (e.target.closest("a, button, [data-wacc], [data-wimg], textarea")) return;
+    if (el.classList.contains("wFocus")) return;
+    W.prev = W.view;
+    wShow({ kind: "thread", id: el.dataset.wpulse, group: el.dataset.wg });
+  });
+  root.querySelectorAll("[data-wpulsel]").forEach((el) => el.onclick = (e) => { e.preventDefault(); W.prev = W.view; wShow({ kind: "thread", id: el.dataset.wpulsel, group: el.dataset.wg }); });
+  root.querySelectorAll(".who [data-wacc], .to [data-wacc]").forEach((el) => el.onclick = (e) => { e.preventDefault(); e.stopPropagation(); W.prev = W.view; wShow({ kind: "profile", id: el.dataset.wacc }); });
+  root.querySelectorAll("[data-wtag]").forEach((el) => el.onclick = (e) => { e.preventDefault(); e.stopPropagation(); const t = el.dataset.wtag; if (t[0] === "@") { const a = Object.values(W.accounts).find((x) => wHandle(x) === t.toLowerCase()); if (a) return wShow({ kind: "profile", id: a.id }); } $("wSearch").value = t.slice(1); wRenderWho(); });
+  root.querySelectorAll("[data-wimg]").forEach((img) => img.onclick = (e) => { e.stopPropagation(); const v = document.createElement("div"); v.id = "wImgView"; v.innerHTML = "<img src='" + img.src + "'>"; v.onclick = () => v.remove(); document.body.appendChild(v); });
+  root.querySelectorAll("[data-wact]").forEach((b) => b.onclick = async (e) => {
+    e.stopPropagation();
+    const el = b.closest("[data-wpulse]");
+    const p = W.pulses.find((x) => (x.id === el.dataset.wpulse) || (x.ref && x.ref.id === el.dataset.wpulse && x.id === el.dataset.wself));
+    const target = p && p.kind === "republish" && p.ref ? { id: p.ref.id, groupId: p.ref.groupId, groupName: p.ref.groupName, authorId: p.ref.authorId, authorName: p.ref.authorName, ts: p.ref.ts, text: p.ref.text, images: p.ref.pictures || [], kind: "original" } : p;
+    if (!target) return;
+    if (!W.me) return wShow({ kind: "welcome" });
+    const act = b.dataset.wact;
+    if (act === "reply") return wReplyDialog(target, "reply");
+    if (act === "republish") return wReplyDialog(target, "republish");
+    if (act === "like") {
+      if (b.classList.contains("on")) return;
+      b.classList.add("on"); b.lastChild.textContent = String((+b.lastChild.textContent || 0) + 1);
+      const r = await api("/rsWire/createPulse", { groupId: W.me, replyType: "like", replyGroupId: target.groupId, replyMsgId: target.id }).catch(() => null);
+      if (!r || !r.retval) { alert((r && r.errorMessage) || "Could not like it."); wRender(true); }
+    }
+  });
+}
+function wComposeHtml(id, placeholder, button) {
+  const me = W.accounts[W.me];
+  return "<div class='wCompose' id='" + id + "'>" + wAv(me) + "<div class='grow'><textarea placeholder='" + esc(placeholder) + "' rows='2'></textarea><div class='wDraftPics'></div>" +
+    "<div class='bar'><button class='wIcon' data-wpic title='Pictures (up to 4)'>" + WI.img + "</button><button class='wIcon' data-wemo title='Emoji'>" + WI.emoji + "</button>" +
+    "<span class='wCount'></span><button class='btn wBtn' data-wsend disabled>" + (button || "Pulse") + "</button></div><span class='msg'></span></div></div>";
+}
+// scaled down like RetroShare's PulseAddDialog (512 px), as JPEG
+function wScale(file, max, q) {
+  return new Promise((ok, bad) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      ok(c.toDataURL("image/jpeg", q)); URL.revokeObjectURL(img.src);
+    };
+    img.onerror = () => bad(new Error("not a picture"));
+    img.src = URL.createObjectURL(file);
+  });
+}
+function wBindCompose(id, pics, opt) {
+  const box = $(id); if (!box) return;
+  const ta = box.querySelector("textarea"), send = box.querySelector("[data-wsend]"), count = box.querySelector(".wCount"), msg = box.querySelector(".msg");
+  const upd = () => {
+    const n = [...ta.value.trim()].length;
+    count.textContent = n ? MAX_PULSE - n : "";
+    count.classList.toggle("bad", n > MAX_PULSE);
+    send.disabled = (opt.type !== "republish" && !n && !pics.length) || n > MAX_PULSE;
+    box.querySelector(".wDraftPics").innerHTML = pics.map((u, i) => "<div><img src='" + u + "'><button data-wrm='" + i + "' title='Remove'>✕</button></div>").join("");
+    box.querySelectorAll("[data-wrm]").forEach((b) => b.onclick = () => { pics.splice(+b.dataset.wrm, 1); upd(); });
+    ta.style.height = "auto"; ta.style.height = Math.max(56, ta.scrollHeight) + "px";
+  };
+  ta.oninput = upd; upd();
+  box.querySelector("[data-wpic]").onclick = () => {
+    const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.multiple = true;
+    inp.onchange = async () => { for (const f of [...inp.files].slice(0, 4 - pics.length)) { try { pics.push(await wScale(f, 768, 0.78)); } catch (e) {} } upd(); };
+    inp.click();
+  };
+  box.querySelector("[data-wemo]").onclick = (e) => { e.stopPropagation(); openEmojiPicker(e.currentTarget, ta); };
+  send.onclick = async () => {
+    send.disabled = true;
+    const body = { groupId: W.me, text: ta.value.trim(), images: pics.slice() };
+    if (opt.parent) Object.assign(body, { replyType: opt.type, replyGroupId: opt.parent.groupId, replyMsgId: opt.parent.id });
+    const r = await api("/rsWire/createPulse", body).catch(() => null);
+    if (!r || !r.retval) { setMsg(msg, (r && r.errorMessage) || "Could not send it", false); send.disabled = false; return; }
+    ta.value = ""; pics.length = 0; upd();
+    if (opt.done) opt.done(); else wRender(true);
+  };
+}
+function wReplyDialog(p, type) {
+  W.replyDraft = [];
+  $("wReplyTo").innerHTML = "<div style='padding:6px 16px 0;text-align:right'><button class='iconBtn' id='wReplyClose'>✕</button></div>" + wPulseHtml(Object.assign({}, p, { kind: "original", replies: 0, likes: 0, republishes: 0, partial: true, groupName: "" })).replace(/<div class='note'>Follow .*?<\/div>/, "");
+  $("wReplyBox").outerHTML = wComposeHtml("wReplyBox", type === "republish" ? "Add a comment (optional)" : "Pulse your reply", type === "republish" ? "Republish" : "Reply");
+  $("wReplyBox").classList.add("wCompose");
+  wBindCompose("wReplyBox", W.replyDraft, { type, parent: p, done: () => { $("wReplyDialog").close(); wRender(true); } });
+  $("wReplyClose").onclick = () => $("wReplyDialog").close();
+  $("wReplyDialog").showModal();
+  $("wReplyBox").querySelector("textarea").focus();
+}
+$("wPulseBtn").onclick = () => {
+  if (!W.me) return wShow({ kind: "welcome" });
+  W.replyDraft = [];
+  $("wReplyTo").innerHTML = "<div style='padding:6px 16px 0;text-align:right'><button class='iconBtn' id='wReplyClose'>✕</button></div>";
+  $("wReplyBox").outerHTML = wComposeHtml("wReplyBox", "What is happening?!");
+  wBindCompose("wReplyBox", W.replyDraft, { done: () => { $("wReplyDialog").close(); if (W.view.kind !== "home") wShow({ kind: "home" }); else wRender(true); } });
+  $("wReplyClose").onclick = () => $("wReplyDialog").close();
+  $("wReplyDialog").showModal();
+};
+// account (profile) create / edit
+const wAcc = { edit: null, headshot: null, masthead: null, pick: null };
+function wAccountDialog(a) {
+  const own = ownIdentities();
+  if (!a && !own.length) { alert("Create an identity first (People > Create identity): your Wire account belongs to it."); return; }
+  wAcc.edit = a; wAcc.headshot = null; wAcc.masthead = null;
+  $("wAccTitle").textContent = a ? "Edit profile" : "Create your Wire account";
+  $("wAccSave").textContent = a ? "Save" : "Create";
+  $("wAccName").value = a ? a.name : (own[0] ? own[0].name : "");
+  $("wAccTag").value = a ? a.tagline || "" : ""; $("wAccLoc").value = a ? a.location || "" : "";
+  $("wAccId").innerHTML = a ? "<option>" + esc(a.authorName || a.authorId) + "</option>" : own.map((i) => "<option value='" + esc(i.id) + "'>" + esc(i.name) + "</option>").join("");
+  $("wAccId").disabled = !!a;
+  const pv = () => {
+    const hs = wAcc.headshot || (a && a.headshot) || "";
+    $("wAccAv").innerHTML = hs ? "<img src='" + hs + "'>" : identiconSvg((a && a.authorId) || $("wAccId").value || "0");
+    const mh = wAcc.masthead || (a && a.masthead) || "";
+    $("wAccBanner").style.backgroundImage = mh ? "url(" + mh + ")" : "";
+    $("wAccBannerBtn").textContent = mh ? "Change banner" : "Add a banner";
+  };
+  wAcc.pv = pv; pv();
+  $("wAccId").onchange = pv;
+  setMsg($("wAccMsg"), "", true);
+  $("wAccDialog").showModal();
+}
+$("wAccAvBtn").onclick = () => { wAcc.pick = "headshot"; $("wAccFile").click(); };
+$("wAccBannerBtn").onclick = () => { wAcc.pick = "masthead"; $("wAccFile").click(); };
+$("wAccFile").onchange = async () => {
+  const f = $("wAccFile").files[0]; $("wAccFile").value = ""; if (!f) return;
+  try { wAcc[wAcc.pick] = await wScale(f, wAcc.pick === "headshot" ? 256 : 1000, 0.82); wAcc.pv(); } catch (e) { setMsg($("wAccMsg"), "Not a picture", false); }
+};
+$("wAccCancel").onclick = () => $("wAccDialog").close();
+$("wAccSave").onclick = async () => {
+  const name = $("wAccName").value.trim();
+  if (!name) return setMsg($("wAccMsg"), "Enter a name", false);
+  $("wAccSave").disabled = true; setMsg($("wAccMsg"), wAcc.edit ? "Saving…" : "Creating (making keys takes a moment)…", true);
+  const body = { name, tagline: $("wAccTag").value, location: $("wAccLoc").value };
+  if (wAcc.headshot) body.headshot = wAcc.headshot;
+  if (wAcc.masthead) body.masthead = wAcc.masthead;
+  if (wAcc.edit) body.groupId = wAcc.edit.id; else body.authorId = $("wAccId").value;
+  const r = await api("/rsWire/createGroup", body).catch(() => null);
+  $("wAccSave").disabled = false;
+  if (!r || !r.retval) return setMsg($("wAccMsg"), (r && r.errorMessage) || "Could not save", false);
+  $("wAccDialog").close();
+  if (!wAcc.edit) { W.me = r.groupId; try { localStorage.setItem("rustyshare.wireMe", W.me); } catch (e) {} }
+  if (wAcc.edit) { const a = W.accounts[wAcc.edit.id]; if (a) delete a.masthead; }
+  await wLoadAccounts();
+  wShow(wAcc.edit ? { kind: "profile", id: wAcc.edit.id } : { kind: "home" });
+};
 
 // --- forums ------------------------------------------------------------------
 async function loadForums() {
@@ -3725,6 +4206,7 @@ const svcInfo = {
   0x0230: ["GXS Mails", "Distant mail kept by friends while the recipient is offline"],
   0x0101: ["Ban list", "Shares banned IP addresses with friends"],
   0x0218: ["Circles", "Groups of identities (People > Circles)"],
+  0x0214: ["Wire", "Short posts of the people you follow (like Twitter)"],
   0x0017: ["File transfer", "Downloads and uploads"],
   0x0019: ["File lists", "Friends' shared folders"],
 };
@@ -4208,15 +4690,17 @@ function insertEmoji(e) {
     t.value = t.value.slice(0, a) + e + t.value.slice(z);
     t.selectionStart = t.selectionEnd = a + e.length;
     t.focus();
+    t.dispatchEvent(new Event("input"));
   }
   emoji.recent = [e, ...emoji.recent.filter((x) => x !== e)].slice(0, 32);
   try { localStorage.setItem("rustyshare.emojiRecent", JSON.stringify(emoji.recent)); } catch (err) {}
 }
-document.querySelectorAll("[data-emoji]").forEach((b) => b.onclick = (ev) => {
-  ev.stopPropagation();
+document.querySelectorAll("[data-emoji]").forEach((b) => b.onclick = (ev) => { ev.stopPropagation(); openEmojiPicker(b, $(b.dataset.emoji)); });
+// the emoji picker for a text field, next to the button that opened it
+function openEmojiPicker(b, target) {
   const pop = $("emojiPop");
-  if (!pop.hidden && emoji.target === $(b.dataset.emoji)) { pop.hidden = true; return; }
-  emoji.target = $(b.dataset.emoji);
+  if (!pop.hidden && emoji.target === target) { pop.hidden = true; return; }
+  emoji.target = target;
   // inside a dialog the picker has to be in the dialog (top layer)
   const dlg = b.closest("dialog");
   (dlg || document.body).appendChild(pop);
@@ -4226,7 +4710,7 @@ document.querySelectorAll("[data-emoji]").forEach((b) => b.onclick = (ev) => {
   const r = b.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
   pop.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left)) + "px";
   pop.style.top = (r.top - h - 6 > 8 ? r.top - h - 6 : r.bottom + 6) + "px";
-});
+}
 document.addEventListener("click", (e) => { if (!$("emojiPop").hidden && !e.target.closest("#emojiPop")) $("emojiPop").hidden = true; });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("emojiPop").hidden) { $("emojiPop").hidden = true; e.stopPropagation(); } }, true);
 // the tools follow their input (disabled when there is nobody to write to)

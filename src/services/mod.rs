@@ -13,6 +13,7 @@ pub mod grouter;
 pub mod gxs_posted;
 pub mod gxs_circles;
 pub mod gxs_trans;
+pub mod gxs_wire;
 pub mod gxs_tunnel;
 pub mod gxs_forums;
 pub mod mail;
@@ -190,6 +191,7 @@ impl Services {
         (gxs_posted_db, gxs_shared_posted): (GxsDatabase, Arc<GxsShared>),
         (gxs_trans_db, gxs_shared_trans): (GxsDatabase, Arc<GxsShared>),
         (gxs_circles_db, gxs_shared_circles): (GxsDatabase, Arc<GxsShared>),
+        (gxs_wire_db, gxs_shared_wire): (GxsDatabase, Arc<GxsShared>),
     ) -> Services {
         let mut services = Services::new(true, core_tx.to_owned());
 
@@ -288,6 +290,16 @@ impl Services {
         let s = Box::new(
             gxs_circles::GxsCircles::new(&dc, core_tx.clone(), rx, (gxs_circles_db, gxs_shared_circles))
                 .await,
+        );
+        let ty = s.get_id();
+        let info = s.get_service_info();
+        let handle = s.run();
+        services.add_service(ty, tx, info, handle);
+
+        // the wire: short posts ("pulses") of the people you follow, like Twitter
+        let (tx, rx) = unbounded_channel();
+        let s = Box::new(
+            gxs_wire::GxsWire::new(&dc, core_tx.clone(), rx, (gxs_wire_db, gxs_shared_wire)).await,
         );
         let ty = s.get_id();
         let info = s.get_service_info();
