@@ -316,18 +316,33 @@ pub fn create_forum(name: &str, description: &str, circle: Option<&str>) -> Res<
         restriction(circle)?,
         AuthenFlags::empty(),
     )
+    .and_then(|g| limit_to_friend_group(g, circle))
 }
 
 /// The circle a new forum, channel or board is restricted to (`None` / "": public).
-/// Like RetroShare's group dialog: circle type EXTERNAL and the circle's id.
+/// Like RetroShare's group dialog: circle type EXTERNAL and the circle's id, or
+/// "friends:<friend group id>": YOUR_FRIENDS_ONLY (see `limit_to_friend_group()`).
 fn restriction(circle: Option<&str>) -> Res<(GxsCircleType, GxsCircleId)> {
     match circle.map(str::trim).filter(|c| !c.is_empty()) {
         None => Ok((GxsCircleType::Public, GxsCircleId::default())),
+        Some(c) if c.starts_with("friends:") => Ok((GxsCircleType::NodesGroup, GxsCircleId::default())),
         Some(c) => match hex::decode(c) {
             Ok(b) if b.len() == 16 => Ok((GxsCircleType::External, b.into())),
             _ => Err("invalid circle id".into()),
         },
     }
+}
+
+/// For "friends:<friend group id>": the friend group goes in the local meta data
+/// (mInternalCircle, not part of what is signed or sent), like RsGenExchange does.
+fn limit_to_friend_group(mut group: GxsGroup, circle: Option<&str>) -> Res<GxsGroup> {
+    if let Some(id) = circle.map(str::trim).and_then(|c| c.strip_prefix("friends:")) {
+        match hex::decode(id) {
+            Ok(b) if b.len() == 16 => group.internal_circle = b.into(),
+            _ => return Err("invalid friend group".into()),
+        }
+    }
+    Ok(group)
 }
 
 /// `RsTlvImage`: u32 image type (0, like RetroShare's channels) and the picture as
@@ -366,6 +381,7 @@ pub fn create_channel(name: &str, description: &str, picture: &[u8], circle: Opt
         restriction(circle)?,
         AuthenFlags::empty(),
     )
+    .and_then(|g| limit_to_friend_group(g, circle))
 }
 
 /// A new board, like `p3Posted::createBoardV2()` (public, no author):
@@ -399,6 +415,7 @@ pub fn create_board(name: &str, description: &str, picture: &[u8], circle: Optio
         restriction(circle)?,
         AuthenFlags::empty(),
     )
+    .and_then(|g| limit_to_friend_group(g, circle))
 }
 
 /// A GXS Mails distribution group, like `p3GxsTrans` creates one when it knows none

@@ -2497,15 +2497,20 @@ async function fillCircleSelect(sel, note) {
   if (!note.dataset.pub) note.dataset.pub = note.textContent;
   sel.innerHTML = "<option value=''>Public</option>";
   note.textContent = note.dataset.pub;
-  const r = await api("/rsGxsCircles/getCirclesSummaries").catch(() => null);
+  const [r, g] = await Promise.all([api("/rsGxsCircles/getCirclesSummaries").catch(() => null), api("/rsPeers/getGroupInfoList").catch(() => null)]);
   const list = ((r && r.circles) || []).filter((c) => c.own || (c.myMember || []).length);
-  sel.innerHTML = "<option value=''>Public</option>" + list.map((c) => "<option value='" + esc(c.id) + "'>Restricted to the circle " + esc(c.name) + "</option>").join("") +
-    (list.length ? "" : "<option disabled>No circle yet: create or join one under People › Circles</option>");
+  const groups = (g && g.groupInfoList) || [];
+  sel.innerHTML = "<option value=''>Public</option>" +
+    (groups.length ? "<optgroup label='Your friends only (a friend group)'>" + groups.map((x) => "<option value='friends:" + esc(x.id) + "'>Only the friend group " + esc(x.name) + " (" + (x.peerIds || []).length + ")</option>").join("") + "</optgroup>" : "") +
+    "<optgroup label='Restricted to a circle'>" + list.map((c) => "<option value='" + esc(c.id) + "'>Circle " + esc(c.name) + "</option>").join("") +
+    (list.length ? "" : "<option disabled>No circle yet: create or join one under People › Circles</option>") + "</optgroup>";
   sel.onchange = () => {
-    note.textContent = sel.value ? "Only the members of the circle receive this " + sel.dataset.what + ": it travels encrypted for them, other friends don't even see it." : note.dataset.pub;
+    note.textContent = !sel.value ? note.dataset.pub
+      : sel.value.startsWith("friends:") ? "Only the friends in this friend group receive this " + sel.dataset.what + " from you; they pass it on to nobody else (RetroShare's \"your friends only\")."
+      : "Only the members of the circle receive this " + sel.dataset.what + ": it travels encrypted for them, other friends don't even see it.";
   };
 }
-const circleTag = (f) => f.circle ? " · <span title='Restricted to a circle'>🔒 circle</span>" : "";
+const circleTag = (f) => f.circle ? " · <span title='Restricted to a circle'>🔒 circle</span>" : f.friendsOnly ? " · <span title='Only for a group of friends'>🔒 friends</span>" : "";
 async function loadForums() {
   const r = await api("/rsGxsForums/getForumsSummaries").catch(() => ({ forums: [] }));
   // subscribe flags: 0x01 admin, 0x04 subscribed (RetroShare GXS_SERV::GROUP_SUBSCRIBE_*)
@@ -2513,7 +2518,7 @@ async function loadForums() {
   state.forums = (r.forums || []).map((f) => ({ id: f.mGroupId, name: f.mGroupName || "?",
     subscribed: (flags(f) & 0x05) !== 0, last: xstr(f.mLastPost) | 0,
     // from the friends' group statistics, like RetroShare
-    posts: f.mVisibleMsgCount | 0, pop: f.mPop | 0, circle: f.mCircleType === 2 ? xstr(f.mCircleId) : "" }));
+    posts: f.mVisibleMsgCount | 0, pop: f.mPop | 0, circle: f.mCircleType === 2 ? xstr(f.mCircleId) : "", friendsOnly: f.mCircleType === 3 }));
   state.forums.sort((a, b) => (b.subscribed - a.subscribed) || a.name.localeCompare(b.name));
   await loadForumUnread();
   if (state.forumCurrent) showForum(state.forumCurrent);
@@ -2991,7 +2996,7 @@ async function loadChannels() {
   const flags = (f) => typeof f.mSubscribeFlags === "number" ? f.mSubscribeFlags : 0;
   state.channels = (r.channels || []).map((f) => ({ id: f.mGroupId, name: f.mGroupName || "?",
     subscribed: (flags(f) & 0x05) !== 0, own: (flags(f) & 0x01) !== 0, last: xstr(f.mLastPost) | 0,
-    posts: f.mVisibleMsgCount | 0, pop: f.mPop | 0, circle: f.mCircleType === 2 ? xstr(f.mCircleId) : "" }));
+    posts: f.mVisibleMsgCount | 0, pop: f.mPop | 0, circle: f.mCircleType === 2 ? xstr(f.mCircleId) : "", friendsOnly: f.mCircleType === 3 }));
   state.channels.sort((a, b) => (b.subscribed - a.subscribed) || a.name.localeCompare(b.name));
   const u = await api("/rsGxsChannels/getChannelsUnread").catch(() => ({}));
   state.chUnread = (u && u.retval) || {};
@@ -3322,7 +3327,7 @@ async function loadBoards() {
   const flags = (f) => typeof f.mSubscribeFlags === "number" ? f.mSubscribeFlags : 0;
   state.boards = (r.groupInfo || []).map((f) => ({ id: f.mGroupId, name: f.mGroupName || "?",
     subscribed: (flags(f) & 0x05) !== 0, own: (flags(f) & 0x01) !== 0, last: xstr(f.mLastPost) | 0,
-    posts: f.mVisibleMsgCount | 0, pop: f.mPop | 0, circle: f.mCircleType === 2 ? xstr(f.mCircleId) : "" }));
+    posts: f.mVisibleMsgCount | 0, pop: f.mPop | 0, circle: f.mCircleType === 2 ? xstr(f.mCircleId) : "", friendsOnly: f.mCircleType === 3 }));
   state.boards.sort((a, b) => (b.subscribed - a.subscribed) || a.name.localeCompare(b.name));
   const u = await api("/rsPosted/getBoardsUnread").catch(() => ({}));
   state.bdUnread = (u && u.retval) || {};

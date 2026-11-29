@@ -364,6 +364,44 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
         (group.circle_type == GxsCircleType::External).then(|| group.circle_id.to_string())
     }
 
+    /// RsGxsNetService::checkPermissionsForFriendGroup(), for groups limited to one of
+    /// your friend groups (circle type YOUR_FRIENDS_ONLY): the owner sends them to the
+    /// friends in that group (internal circle = friend group id), everybody else only
+    /// back and forth with the friend it came from.
+    async fn friend_group_allows(&self, group: &GxsGroup, peer: &Arc<PeerId>) -> bool {
+        if group.internal_circle != Default::default() {
+            let Some(loc) = self.core.get_location_by_id(peer.to_owned()) else { return false };
+            let pgp = loc.get_person().get_pgp_id().to_string();
+            let gid = group.internal_circle.to_string();
+            self.core
+                .friend_groups()
+                .await
+                .iter()
+                .any(|g| g.id.eq_ignore_ascii_case(&gid) && g.peer_ids.iter().any(|p| p.eq_ignore_ascii_case(&pgp)))
+        } else {
+            group.originator == **peer
+        }
+    }
+
+    /// may we exchange this group (and its messages) with that friend?
+    /// (canSendGrpId / checkCanRecvMsgFromPeer without the encryption part)
+    async fn may_share(&self, group: &GxsGroup, peer: &Arc<PeerId>) -> bool {
+        match group.circle_type {
+            GxsCircleType::Local | GxsCircleType::ExtSelf | GxsCircleType::YourEyesOnly => false,
+            GxsCircleType::NodesGroup => self.friend_group_allows(group, peer).await,
+            _ => true,
+        }
+    }
+
+    /// `may_share()` for a group in the database (unknown groups: yes)
+    async fn may_share_id(&self, group_id: &GxsGroupId, peer: &Arc<PeerId>) -> bool {
+        let meta = self.database.lock().await.get_grp_meta(group_id).ok().flatten();
+        match meta {
+            Some(m) => self.may_share(&GxsGroup::from(m), peer).await,
+            None => true,
+        }
+    }
+
     /// `restricted_to()` of a group in the database
     async fn circle_of(&self, group_id: &GxsGroupId) -> Option<String> {
         let meta = self.database.lock().await.get_grp_meta(group_id).ok().flatten();
@@ -624,6 +662,17 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
                                     };
                                     let mut msgs = vec![];
                                     let mut circles = HashMap::new();
+                                    let mut not_shared = vec![];
+                                    {
+                                        let mut groups: Vec<GxsGroupId> = list.iter().map(|(g, _)| *g).collect();
+                                        groups.sort();
+                                        groups.dedup();
+                                        for g in groups {
+                                            if !self.may_share_id(&g, peer_id).await {
+                                                not_shared.push(g.to_string());
+                                            }
+                                        }
+                                    }
                                     {
                                         let db = self.database.lock().await;
                                         let mut groups: Vec<GxsGroupId> = list.iter().map(|(g, _)| *g).collect();
@@ -639,7 +688,7 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
                                             list.iter().map(|(_, m)| m.to_string()).collect();
                                         for g in groups {
                                             for m in db.get_messages_raw(&g.to_string()).unwrap_or_default() {
-                                                if m.status & 1 == 1 && wanted.contains(&m.msg_id) {
+                                                if m.status & 1 == 1 && wanted.contains(&m.msg_id) && !not_shared.contains(&m.group_id) {
                                                     msgs.push(m);
                                                 }
                                             }
@@ -801,7 +850,7 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
                                             match res {
                                                 Some(group) => {
                                                     debug!("sending group '{}' ({group_id}, {} bytes data, flags {:?}, sign flags {:?})", group.group_name, group.get_blobs().nxs_data.len(), group.group_flags, group.sign_flags);
-                                                    if matches!(group.circle_type, GxsCircleType::Local | GxsCircleType::NodesGroup | GxsCircleType::ExtSelf | GxsCircleType::YourEyesOnly) {
+                                                    if !self.may_share(&group, peer_id).await {
                                                         continue; // not sent (canSendGrpId)
                                                     }
                                                     match Self::restricted_to(&group) {
@@ -875,6 +924,10 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
                                         }
                                     }
                                 }
+                                if !self.may_share_id(&group_id, peer_id).await {
+                                    task.state = GxsTaskState::Failed; // a friend group's forum, not for this friend
+                                    continue;
+                                }
                                 let circle = self.circle_of(&group_id).await;
                                 let subscribed = self
                                     .database
@@ -947,15 +1000,16 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
 
                                 // RsGxsNetService::canSendGrpId(): public groups as they are,
                                 // groups restricted to a circle encrypted for its readers,
-                                // local ones (and those for a friend group, not supported) not
-                                let items: Vec<_> = groups
+                                // groups of a friend group to the friends in it, local not
+                                let mut shared = vec![];
+                                for (_, group) in groups {
+                                    let group = GxsGroup::from(group);
+                                    if group.subscribe_flags.contains(SubscribeFlags::SUBSCRIBED) && self.may_share(&group, peer_id).await {
+                                        shared.push(group);
+                                    }
+                                }
+                                let items: Vec<_> = shared
                                     .into_iter()
-                                    .map(|(_, group)| GxsGroup::from(group))
-                                    .filter(|group| {
-                                        group.subscribe_flags.contains(SubscribeFlags::SUBSCRIBED)
-                                            && [GxsCircleType::Unknown, GxsCircleType::Public, GxsCircleType::External]
-                                                .contains(&group.circle_type)
-                                    })
                                     .map(|group| {
                                         let circle = Self::restricted_to(&group);
                                         let group_id = group.group_id.to_string();
@@ -1179,7 +1233,9 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
                         let period = self.sync_period(&group_id).await;
                         let hashed = self.circle_of(&group_id).await.is_some();
                         for peer in peers {
-                            self.nxs.request_message_sync(peer, group_id, 0, period, hashed);
+                            if self.may_share_id(&group_id, &peer).await {
+                                self.nxs.request_message_sync(peer, group_id, 0, period, hashed);
+                            }
                         }
                     }
                 }
@@ -1247,7 +1303,9 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
                     let peers: Vec<_> = self.core.get_connected_peers().lock().await.0.keys().cloned().collect();
                     let hashed = self.circle_of(&group_id).await.is_some();
                     for peer in peers {
-                        self.nxs.request_message_sync(peer, group_id, 0, secs, hashed);
+                        if self.may_share_id(&group_id, &peer).await {
+                            self.nxs.request_message_sync(peer, group_id, 0, secs, hashed);
+                        }
                     }
                 }
                 *self.local_dirty.lock().await = true;
@@ -1539,6 +1597,9 @@ impl<const TYPE: u16> GxsBackend<TYPE> {
                     .get(&(peer.to_owned(), group_id))
                     .copied()
                     .unwrap_or(0);
+                if !self.may_share_id(&group_id, peer).await {
+                    continue;
+                }
                 let period = self.sync_period(&group_id).await;
                 self.nxs.request_message_sync(peer.to_owned(), group_id, ts, period, hashed);
             }

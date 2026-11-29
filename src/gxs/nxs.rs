@@ -8,7 +8,7 @@ use log::{debug, trace, warn, info};
 use retroshare_compat::{
     basics::{GxsGroupId, GxsId, GxsMessageId, PeerId},
     gxs::{
-        sqlite::database::StoredMsg, NxsGrp, NxsItem, NxsMsg, NxsSyncGrpItem,
+        sqlite::{database::StoredMsg, types::GxsGroup}, NxsGrp, NxsItem, NxsMsg, NxsSyncGrpItem,
         NxsSyncGrpItemFlags, NxsSyncGrpReqItem, NxsSyncMsgItem, NxsSyncMsgReqItem,
         NxsTransactionItem, NxsTransactionItemFlags, NxsTransactionItemType,
     },
@@ -862,7 +862,12 @@ impl<const TYPE: u16> NxsTransactionController<TYPE> {
                                 .items
                                 .into_iter()
                                 .filter_map(|item| match item {
-                                    StoredNxsItem::NxsGrp(item) => Some(item.into()),
+                                    StoredNxsItem::NxsGrp(item) => {
+                                        // like RsGenExchange::processRecvdGroups(): who we got it from
+                                        let mut group: GxsGroup = item.into();
+                                        group.originator = *transaction.peer_id;
+                                        Some(group)
+                                    }
                                     StoredNxsItem::Encrypted => None,
                                     _ => {
                                         warn!("unexpected item in a groups transaction: {item:?}");
