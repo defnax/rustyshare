@@ -314,9 +314,27 @@ impl Chat {
 
         #[allow(non_upper_case_globals)]
         match header.sub_type {
-            CHAT_SUB_TYPE_CHAT_AVATAR => debug!("AVATAR"),
-            // RS_PKT_SUBTYPE_CHAT_AVATAR_INFO (avatars are not supported yet)
-            0x1E => debug!("AVATAR INFO"),
+            CHAT_SUB_TYPE_CHAT_AVATAR => {
+                // p3ChatService::receiveAvatarJpegData()
+                match crate::avatar::parse_avatar(&packet.payload) {
+                    Some(pic) if !pic.is_empty() => {
+                        info!("[Chat] avatar of {} ({} bytes)", packet.peer_id, pic.len());
+                        if let Some(mut a) = crate::avatar::store() {
+                            a.set_peer(&packet.peer_id.to_string(), &pic);
+                        }
+                    }
+                    _ => debug!("[Chat] empty avatar from {}", packet.peer_id),
+                }
+            }
+            crate::avatar::SUBTYPE_AVATAR_INFO => {
+                // handleRecvChatAvatarInfoItem(): a newer avatar than ours? ask for it
+                let Some(ts) = crate::avatar::parse_info(&packet.payload) else { return };
+                let have = crate::avatar::store().and_then(|a| a.peer(&packet.peer_id.to_string()).map(|p| p.ts));
+                if have.map(|t| t < ts).unwrap_or(true) {
+                    debug!("[Chat] {} has a new avatar, asking for it", packet.peer_id);
+                    let _ = self.core_tx.send(Intercom::Send(crate::avatar::request_packet(packet.peer_id.clone())));
+                }
+            }
             CHAT_SUB_TYPE_CHAT_STATUS => self.handle_chat_status(packet),
             CHAT_SUB_TYPE_CHAT_LOBBY_INVITE => self.handle_lobby_invite(packet).await,
             CHAT_SUB_TYPE_CHAT_LOBBY_ACCEPT
@@ -348,6 +366,22 @@ impl Chat {
 
                 let msg: ChatMsgItem = from_retroshare_wire(&mut packet.payload);
                 trace!("CHAT_SUB_TYPE_CHAT_DEFAULT {msg:?}");
+
+                // avatars (p3ChatService::handleRecvChatMsgItem): a request for ours, or
+                // the friend tells us it has a new one
+                if !msg.chat_flags.contains(ChatLobbyFlags::LOBBY) {
+                    if msg.chat_flags.contains(ChatLobbyFlags::REQUESTS_AVATAR) {
+                        let own = crate::avatar::store().and_then(|a| a.own().map(|p| p.bytes()));
+                        if let Some(pic) = own.filter(|p| !p.is_empty()) {
+                            debug!("[Chat] sending our avatar to {}", packet.peer_id);
+                            let _ = self.core_tx.send(Intercom::Send(crate::avatar::avatar_packet(packet.peer_id.clone(), &pic)));
+                        }
+                        return;
+                    }
+                    if msg.chat_flags.contains(ChatLobbyFlags::AVATAR_AVAILABLE) {
+                        let _ = self.core_tx.send(Intercom::Send(crate::avatar::request_packet(packet.peer_id.clone())));
+                    }
+                }
 
                 // RetroShare also sends empty items to exchange status strings and
                 // avatars, only real messages go to the web UI

@@ -33,6 +33,7 @@ use tokio::select;
 
 use ::retroshare_compat::basics::*;
 
+mod avatar;
 mod bandwidth;
 mod banlist;
 mod contacts;

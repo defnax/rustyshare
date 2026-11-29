@@ -12,7 +12,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::model::DataCore;
 
-use super::{banlist, channels, circles, wire, chats, files, forums, mail, identity, peers, posted, reputation, service_control, settings, status};
+use super::{avatar, banlist, channels, circles, wire, chats, files, forums, mail, identity, peers, posted, reputation, service_control, settings, status};
 
 // rsEvents/registerEventsHandler
 struct SSEClient<T>(UnboundedReceiver<T>);
@@ -131,7 +131,11 @@ pub async fn run_actix(data_core: Arc<DataCore>) {
                     .service(banlist::set_ban_list_settings)
                     .service(banlist::ban_list_add)
                     .service(banlist::ban_list_remove)
-                    .service(identity::rustyshare_id_avatar),
+                    .service(identity::rustyshare_id_avatar)
+                    // node avatars
+                    .service(avatar::avatars)
+                    .service(avatar::node_avatar)
+                    .service(avatar::set_own_avatar),
             )
             // // debug
             // .service(test)

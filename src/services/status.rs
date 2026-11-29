@@ -75,10 +75,22 @@ impl Status {
             .presence_set_peer_status(&packet.peer_id.to_string(), status, send_time);
     }
 
-    /// A friend connected: tell it our status and ask for its status message.
+    /// A friend connected: tell it our status and ask for its status message; like
+    /// p3ChatService::statusChange() tell it when our avatar was set and ask for its
+    /// avatar if we don't have it.
     fn peer_seen(&self, peer: Arc<retroshare_compat::basics::SslId>) {
         let own = self.core.own_presence();
         self.send(status_packet(Some(peer.clone()), own.status));
+        let (own_avatar, have_peer) = match crate::avatar::store() {
+            Some(a) => (a.own().map(|p| p.ts), a.peer(&peer.to_string()).is_some()),
+            None => (None, true),
+        };
+        if let Some(ts) = own_avatar {
+            self.send(crate::avatar::info_packet(Some(peer.clone()), ts));
+        }
+        if !have_peer {
+            self.send(crate::avatar::request_packet(peer.clone()));
+        }
         self.send(chat_status_packet(
             Some(peer),
             CHAT_FLAG_PRIVATE | CHAT_FLAG_REQUEST_CUSTOM_STATE,
