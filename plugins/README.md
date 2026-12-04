@@ -31,6 +31,7 @@ Each plugin is a folder here (or in the folder `RUSTYSHARE_PLUGINS` names) with 
   rustyshare's own services (with the versions given), and packets of these services
   go to the plugin. Ids of built-in services can't be used; at most 16 in total.
 - `page`: optional web page (a file of the folder) shown as a tab in rustyshare.
+- `tunnelServices`: optional GXS tunnel service ids (like `["0xc4e5"]`), see below.
 
 Enable a plugin in Settings › Plugins; it starts at the next start of rustyshare.
 If it ends, rustyshare starts it again after a pause.
@@ -41,7 +42,7 @@ rustyshare → plugin:
 
 | type | fields |
 |---|---|
-| `hello` | `api` (1), `ownId`, `ownName`, `services` |
+| `hello` | `api` (1), `ownId`, `ownName`, `ownIds`: `[{id, name}]` (own identities), `services`, `tunnelServices` |
 | `peers` | `online`: `[{id, name}]`, sent when it changes |
 | `packet` | `peer`, `service`, `subType`, `data` (base64, the item without the 8-byte header) |
 | `request` | `id`, `method`, `params`: a call from the plugin's page, answer with `reply` |
@@ -57,6 +58,34 @@ plugin → rustyshare:
 
 Lines that are not JSON go to the plugin's log, like its standard error.
 
+## GXS tunnels
+
+Many RetroShare plugins (RetroChess, games, …) talk between *identities*, not
+friends: through a GXS tunnel, an encrypted connection that friends of friends
+carry (RsGxsTunnelService). A plugin gets these with `tunnelServices` in its
+`plugin.json`. Tunnels are shared by services: one tunnel per pair of identities,
+like in RetroShare.
+
+plugin → rustyshare:
+
+| type | fields |
+|---|---|
+| `tunnelOpen` | `to` (identity), `own` (optional, one of `ownIds`), `service`, `ref` (anything, comes back) |
+| `tunnelSend` | `tunnel`, `service`, `data` (base64) |
+| `tunnelClose` | `tunnel`, `service`: the tunnel closes when no service uses it any more |
+
+rustyshare → plugin:
+
+| type | fields |
+|---|---|
+| `tunnelOpened` | `ref`, `to`, `service`, then `tunnel` and `own`, or `error` |
+| `tunnelStatus` | `tunnel`, `service`, `status` (`up`, `down`, `closed`), `from` (the other identity), `own` |
+| `tunnelData` | `tunnel`, `service`, `from`, `own`, `data` (base64) |
+
+`tunnelSend` data is sent again until the other side confirms it, also when the
+tunnel is not up yet; still, it is best to wait for `up`. A tunnel that somebody
+else opens to one of our identities shows up with its first `tunnelData`.
+
 ## Page
 
 The page is served at `/rustyshare/pluginPage/<name>/<file>` and shown in a frame.
@@ -68,4 +97,7 @@ It talks to its plugin with:
 
 and can use rustyshare's whole web API (`/rsPeers/…`, `/rsIdentity/…`, …).
 
-See `ping/` for a small example in Python.
+Examples, in Python without extra modules:
+
+- `ping/`: packets between friends.
+- `retrochess/`: chess against RetroShare's RetroChess plugin, over GXS tunnels.

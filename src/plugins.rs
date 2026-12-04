@@ -19,11 +19,17 @@
 //! (Settings > Plugins, applies after a restart) and talks to it with one JSON object
 //! per line on its stdin / stdout:
 //!
-//! - to the plugin: `hello` {api, ownId, ownName}; `peers` {online: [{id, name}]};
+//! - to the plugin: `hello` {api, ownId, ownName, ownIds}; `peers` {online: [{id, name}]};
 //!   `packet` {peer, service, subType, data (base64)} for its services;
 //!   `request` {id, method, params} from its page; `stop`
 //! - from the plugin: `send` {peer, service, subType, data}; `reply` {id, result}
 //!   to a request; `event` {data} for its page; `log` {level, msg}
+//! - GXS tunnels (encrypted connections between identities, through friends of
+//!   friends), for the ids in `tunnelServices`: from the plugin `tunnelOpen` {to, own?,
+//!   service, ref}, `tunnelSend` {tunnel, service, data}, `tunnelClose` {tunnel,
+//!   service}; to the plugin `tunnelOpened` {ref, to, own, tunnel, error?},
+//!   `tunnelStatus` {tunnel, service, status: up / down / closed, from, own} and
+//!   `tunnelData` {tunnel, service, from, own, data}
 //!
 //! Its services are announced to friends like built-in ones (service info), so a
 //! RetroShare friend with the matching plugin sends it packets. Its page (static
@@ -84,17 +90,7 @@ fn one() -> u16 {
 
 impl ServiceDef {
     fn number(&self) -> Option<u16> {
-        match &self.id {
-            Value::Number(n) => n.as_u64().and_then(|n| u16::try_from(n).ok()),
-            Value::String(s) => {
-                let s = s.trim();
-                match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-                    Some(h) => u16::from_str_radix(h, 16).ok(),
-                    None => s.parse().ok(),
-                }
-            }
-            _ => None,
-        }
+        parse_number(&self.id).and_then(|n| u16::try_from(n).ok())
     }
 }
 
@@ -115,6 +111,31 @@ pub struct Manifest {
     /// the plugin's page in its folder (a tab in the web UI)
     #[serde(default)]
     pub page: String,
+    /// GXS tunnel client service ids ("0xc4e5" or numbers), like
+    /// RsGxsTunnelService::registerClientService()
+    #[serde(default, rename = "tunnelServices")]
+    pub tunnel_services: Vec<Value>,
+}
+
+/// "0xc4e5" or a number
+fn parse_number(v: &Value) -> Option<u64> {
+    match v {
+        Value::Number(n) => n.as_u64(),
+        Value::String(s) => {
+            let s = s.trim();
+            match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+                Some(h) => u64::from_str_radix(h, 16).ok(),
+                None => s.parse().ok(),
+            }
+        }
+        _ => None,
+    }
+}
+
+impl Manifest {
+    pub fn tunnel_ids(&self) -> Vec<u32> {
+        self.tunnel_services.iter().filter_map(parse_number).filter_map(|n| u32::try_from(n).ok()).collect()
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -215,7 +236,7 @@ impl Plugin {
     }
 
     /// handles one line the plugin wrote
-    fn from_plugin(&self, line: &str, core_tx: &UnboundedSender<Intercom>) {
+    fn from_plugin(self: &Arc<Self>, line: &str, core_tx: &UnboundedSender<Intercom>) {
         let msg: Value = match serde_json::from_str(line) {
             Ok(v) => v,
             Err(_) => {
@@ -261,8 +282,89 @@ impl Plugin {
                 }
                 self.add_log(text);
             }
+            "tunnelOpen" | "tunnelSend" | "tunnelClose" => self.tunnel_command(&msg),
             other => debug!("[plugin {}] unknown message '{other}'", self.manifest.name),
         }
+    }
+}
+
+impl Plugin {
+    /// the plugin's GXS tunnel commands, see the top of the file
+    fn tunnel_command(self: &Arc<Self>, msg: &Value) {
+        use crate::services::gxs_tunnel::{command, TunnelCmd};
+        let Some(service) = msg["service"].as_u64().and_then(|s| u32::try_from(s).ok()) else { return };
+        if !self.manifest.tunnel_ids().contains(&service) {
+            return warn!("[plugin {}] tunnel service {service:#x} is not in its tunnelServices", self.manifest.name);
+        }
+        let tunnel = || -> Option<[u8; 16]> { hex::decode(msg["tunnel"].as_str()?).ok()?.try_into().ok() };
+        match msg["type"].as_str().unwrap_or("") {
+            "tunnelOpen" => {
+                let to = parse_gxs(msg["to"].as_str().unwrap_or(""));
+                let own = msg["own"].as_str().and_then(parse_gxs);
+                let reference = msg.get("ref").cloned().unwrap_or(Value::Null);
+                let to_text = msg["to"].as_str().unwrap_or("").to_owned();
+                let me = self.clone();
+                let Some(to) = to else {
+                    me.write(json!({ "type": "tunnelOpened", "ref": reference, "to": to_text, "service": service, "error": "invalid identity" }));
+                    return;
+                };
+                let (tx, rx) = oneshot::channel();
+                if !command(TunnelCmd::PluginOpen { to, from: own, service, reply: tx }) {
+                    me.write(json!({ "type": "tunnelOpened", "ref": reference, "to": to_text, "service": service, "error": "tunnels are not running" }));
+                    return;
+                }
+                tokio::spawn(async move {
+                    let answer = match rx.await {
+                        Ok(Ok((tunnel, own))) => json!({ "type": "tunnelOpened", "ref": reference, "to": to_text, "service": service, "tunnel": tunnel, "own": own }),
+                        Ok(Err(e)) => json!({ "type": "tunnelOpened", "ref": reference, "to": to_text, "service": service, "error": e }),
+                        Err(_) => json!({ "type": "tunnelOpened", "ref": reference, "to": to_text, "service": service, "error": "no answer" }),
+                    };
+                    me.write(answer);
+                });
+            }
+            "tunnelSend" => {
+                let Some(tunnel) = tunnel() else { return };
+                let data = base64::decode(msg["data"].as_str().unwrap_or("")).unwrap_or_default();
+                command(TunnelCmd::PluginSend { tunnel, service, data });
+            }
+            _ => {
+                let Some(tunnel) = tunnel() else { return };
+                command(TunnelCmd::PluginClose { tunnel, service });
+            }
+        }
+    }
+}
+
+fn parse_gxs(s: &str) -> Option<retroshare_compat::basics::GxsId> {
+    let b = hex::decode(s.trim()).ok()?;
+    Some(retroshare_compat::basics::GxsId(b.try_into().ok()?))
+}
+
+/// the running plugin that handles this GXS tunnel service
+fn tunnel_plugin(service: u32) -> Option<Arc<Plugin>> {
+    manager()?
+        .plugins
+        .iter()
+        .find(|p| p.active && matches!(p.state(), RunState::Running) && p.manifest.tunnel_ids().contains(&service))
+        .cloned()
+}
+
+/// does a running plugin take data of this GXS tunnel service?
+pub fn tunnel_client(service: u32) -> bool {
+    tunnel_plugin(service).is_some()
+}
+
+/// data that came through a tunnel for a plugin's service
+pub fn tunnel_data(service: u32, tunnel: &str, from: &str, own: &str, data: &[u8]) {
+    if let Some(p) = tunnel_plugin(service) {
+        p.write(json!({ "type": "tunnelData", "tunnel": tunnel, "service": service, "from": from, "own": own, "data": base64::encode(data) }));
+    }
+}
+
+/// a plugin's tunnel went up, down or closed
+pub fn tunnel_status(service: u32, tunnel: &str, status: &str, from: &str, own: &str) {
+    if let Some(p) = tunnel_plugin(service) {
+        p.write(json!({ "type": "tunnelStatus", "tunnel": tunnel, "service": service, "status": status, "from": from, "own": own }));
     }
 }
 
@@ -483,11 +585,23 @@ async fn run(plugin: Arc<Plugin>, core: Arc<DataCore>, core_tx: UnboundedSender<
         }
 
         let own = core.get_own_location();
+        // our identities (for GXS tunnels)
+        let own_ids: Vec<Value> = core
+            .get_service_data()
+            .gxs_id()
+            .get_group_meta_all()
+            .await
+            .into_iter()
+            .filter(|g| g.subscribe_flags.contains(retroshare_compat::gxs::sqlite::types::SubscribeFlags::ADMIN))
+            .map(|g| json!({ "id": g.group_id.to_string(), "name": g.group_name }))
+            .collect();
         plugin.write(json!({
             "type": "hello", "api": API,
             "ownId": own.get_location_id().to_string(),
             "ownName": format!("{} ({})", core.get_own_person().get_name(), own.get_name()),
+            "ownIds": own_ids,
             "services": plugin.service_ids(),
+            "tunnelServices": plugin.manifest.tunnel_ids(),
         }));
 
         let mut stdout = BufReader::new(child.stdout.take().expect("piped")).lines();

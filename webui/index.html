@@ -43,6 +43,13 @@ nav button[data-tab=plugin] { --ic: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22
 main:has(section.active #pluginFrame) { padding: 0; }
 .plug { display: flex; gap: 14px; align-items: flex-start; padding: 16px 18px; margin-bottom: 12px; }
 .plug .ic { width: 42px; height: 42px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex-shrink: 0; }
+.switch { position: relative; display: inline-block; width: 44px; height: 24px; flex: none; cursor: pointer; margin: 0; }
+.switch input { position: absolute; opacity: 0; width: 0; height: 0; margin: 0; }
+.switch span { position: absolute; inset: 0; border-radius: 12px; background: #c4c4c4; transition: background .2s; }
+.switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0004; transition: transform .2s; }
+.switch input:checked + span { background: var(--accent); }
+.switch input:checked + span::after { transform: translateX(20px); }
+.switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .plug .grow { flex: 1; min-width: 0; } .setPanel .card.plug h3 { margin: 0; font-size: 16px; border: 0; padding: 0; } .plug .ic svg { width: 24px; height: 24px; } .plug h3 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
 .plug .desc { margin: 4px 0 8px; } .plug .meta { font-size: 12.5px; color: var(--muted); }
 .plug .st { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--code); color: var(--muted); margin-left: 8px; vertical-align: 2px; }
@@ -4473,9 +4480,10 @@ async function loadPlugins() {
     return "<div class='card plug'><div class='ic'>" + PLUG_IC + "</div><div class='grow'><h3>" + esc(p.name) + "<small>" + esc(p.version || "") + (p.author ? " · " + esc(p.author) : "") + "</small><span class='st " + (restart ? "" : st) + "'>" + label + "</span></h3>" +
       "<div class='desc'>" + esc(p.description || "") + "</div>" +
       (svc ? "<div class='meta'>Services: " + svc + "</div>" : "") +
+      ((p.tunnelServices || []).length ? "<div class='meta'>Tunnel services: " + p.tunnelServices.map((n) => "<span class='mono'>0x" + n.toString(16) + "</span>").join(", ") + "</div>" : "") +
       (st === "stopped" && p.state.detail ? "<div class='meta' style='color:#d33'>" + esc(p.state.detail) + "</div>" : "") +
       (p.log && p.log.length ? "<details><summary class='meta' style='cursor:pointer'>Log</summary><pre>" + esc(p.log.join("\n")) + "</pre></details>" : "") +
-      "</div><div class='side'><label class='note' style='display:flex;gap:6px;align-items:center;margin:0'><input type='checkbox' data-plug='" + esc(p.name) + "'" + (p.enabled ? " checked" : "") + " style='width:auto'> Enabled</label>" +
+      "</div><div class='side'><label class='switch' title='" + (p.enabled ? "Enabled" : "Disabled") + "'><input type='checkbox' data-plug='" + esc(p.name) + "'" + (p.enabled ? " checked" : "") + "><span></span></label>" +
       (p.page && st === "running" ? "<button class='btn ghost' data-plugopen='" + esc(p.name) + "'>Open</button>" : "") + "</div></div>";
   }).join("") : "<div class='card'><p class='empty'>No plugins yet. Put a plugin folder in the plugins folder and reload this page.</p></div>";
   $("plugList").querySelectorAll("[data-plug]").forEach((c) => c.onchange = async () => {

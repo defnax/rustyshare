@@ -22,6 +22,7 @@ pub async fn list() -> Result<impl Responder> {
                 "author": p.manifest.author,
                 "page": p.manifest.page,
                 "services": p.manifest.services,
+                "tunnelServices": p.manifest.tunnel_ids(),
                 // enabled now / was enabled when rustyshare started
                 "enabled": m.is_enabled(&p.manifest.name),
                 "active": p.active,

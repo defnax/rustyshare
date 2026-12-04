@@ -1,0 +1,9 @@
+{
+  "name": "retrochess",
+  "description": "Chess with RetroShare's RetroChess plugin: invite identities, play over encrypted GXS tunnels, with clocks, draws and rematches.",
+  "version": "1.0",
+  "author": "rustyshare",
+  "command": ["python", "retrochess.py"],
+  "tunnelServices": ["0xc4e5"],
+  "page": "index.html"
+}

@@ -13,7 +13,9 @@
 //! - keep alive every 6 s; the tunnel id is SHA1(smaller id | bigger id)[0..16]
 //!
 //! Distant chat is a client of the tunnels (service id 0xa0001): normal chat items
-//! (RsChatMsgItem, RsChatStatusItem) go through the tunnel.
+//! (RsChatMsgItem, RsChatStatusItem) go through the tunnel. Plugins are clients too
+//! (like RetroChess, 0xc4e5, see `plugins.rs`). Like RetroShare, the services share
+//! the tunnel between two identities; it closes when the last one is done.
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -120,6 +122,13 @@ pub enum TunnelCmd {
     Forget(TunnelId),
     /// accept distant chats from: 0 everybody, 1 contacts only, 2 nobody
     SetPermission(u32),
+    /// a plugin opens a tunnel for its service (`from`: our identity, None: any):
+    /// (tunnel id, our identity)
+    PluginOpen { to: GxsId, from: Option<GxsId>, service: u32, reply: oneshot::Sender<Result<(String, String), String>> },
+    /// data of a plugin's service into a tunnel (acknowledged, sent again until it is)
+    PluginSend { tunnel: TunnelId, service: u32, data: Vec<u8> },
+    /// the plugin is done with the tunnel; it closes when no service uses it anymore
+    PluginClose { tunnel: TunnelId, service: u32 },
 }
 
 static CMD: OnceLock<UnboundedSender<TunnelCmd>> = OnceLock::new();
@@ -184,6 +193,8 @@ struct Contact {
     received_prints: HashMap<u64, u64>,
     accepts_fast: bool,
     probed_fast: bool,
+    /// client services using the tunnel (distant chat, plugins)
+    services: HashSet<u32>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -242,6 +253,8 @@ pub struct GxsTunnels {
     saved: HashMap<TunnelId, SavedChat>,
     save_file: PathBuf,
     permission: u32,
+    /// last tunnel status told to plugins: (tunnel, service) -> (status, to, own)
+    plugin_status: HashMap<(TunnelId, u32), (&'static str, String, String)>,
 }
 
 impl GxsTunnels {
@@ -304,6 +317,7 @@ impl GxsTunnels {
             saved,
             save_file,
             permission: loaded.permission,
+            plugin_status: HashMap::new(),
         };
         me.publish_state();
         (me, rx)
@@ -510,6 +524,7 @@ impl GxsTunnels {
             received_prints: HashMap::new(),
             accepts_fast: false,
             probed_fast: false,
+            services: HashSet::new(),
         });
         c.aes_key = aes_key;
         c.last_contact = t;
@@ -520,8 +535,12 @@ impl GxsTunnels {
         c.own_id = own_id;
         c.to_id = sender;
         info!("[gxs tunnel] tunnel {} with {sender} can talk", hex::encode(tunnel_id));
+        let is_chat = c.services.contains(&DISTANT_CHAT_SERVICE);
         self.pending_items.push((tunnel_id, item(SUB_STATUS, &FLAG_ACK_CONNECTION.to_be_bytes())));
-        self.remember_chat(tunnel_id);
+        // only distant chats are listed as chats (a plugin's tunnel isn't one)
+        if is_chat {
+            self.remember_chat(tunnel_id);
+        }
         self.flush();
         self.publish_state();
     }
@@ -601,7 +620,8 @@ impl GxsTunnels {
 
         // acknowledged in any case (an item without ack, to avoid loops)
         self.pending_items.push((tunnel_id, item(SUB_DATA_ACK, &counter.to_be_bytes())));
-        if service != DISTANT_CHAT_SERVICE {
+        let plugin = service != DISTANT_CHAT_SERVICE && crate::plugins::tunnel_client(service);
+        if service != DISTANT_CHAT_SERVICE && !plugin {
             return debug!("[gxs tunnel] data for unknown client service {service:#x}");
         }
         let Some(c) = self.contacts.get_mut(&tunnel_id) else { return };
@@ -609,9 +629,14 @@ impl GxsTunnels {
             return; // sent again, we have it already
         }
         c.received_prints.insert(counter, now());
-        let (from, client) = (c.to_id, c.client);
+        c.services.insert(service);
+        let (from, own, client) = (c.to_id, c.own_id, c.client);
         let payload = payload.to_vec();
-        self.distant_chat_receive(tunnel_id, from, client, &payload).await;
+        if plugin {
+            crate::plugins::tunnel_data(service, &hex::encode(tunnel_id), &from.to_string(), &own.to_string(), &payload);
+        } else {
+            self.distant_chat_receive(tunnel_id, from, client, &payload).await;
+        }
         self.flush();
     }
 
@@ -722,6 +747,34 @@ impl GxsTunnels {
         if changed {
             self.publish_state();
         }
+        self.notify_plugins();
+    }
+
+    /// Tells plugins when one of their tunnels goes up, down or closes
+    /// (RsGxsTunnelClientService::notifyTunnelStatus()).
+    fn notify_plugins(&mut self) {
+        let mut now_status: HashMap<(TunnelId, u32), (&'static str, String, String)> = HashMap::new();
+        for (id, c) in &self.contacts {
+            for service in c.services.iter().filter(|s| **s != DISTANT_CHAT_SERVICE) {
+                let st = match c.status {
+                    Status::CanTalk => "up",
+                    Status::TunnelDn => "down",
+                    Status::RemotelyClosed => "closed",
+                };
+                now_status.insert((*id, *service), (st, c.to_id.to_string(), c.own_id.to_string()));
+            }
+        }
+        for (key, (st, to, own)) in &now_status {
+            if self.plugin_status.get(key).map(|(s, _, _)| s) != Some(st) {
+                crate::plugins::tunnel_status(key.1, &hex::encode(key.0), st, to, own);
+            }
+        }
+        for (key, (_, to, own)) in &self.plugin_status {
+            if !now_status.contains_key(key) {
+                crate::plugins::tunnel_status(key.1, &hex::encode(key.0), "closed", to, own);
+            }
+        }
+        self.plugin_status = now_status;
     }
 
     fn drop_pending(&mut self, tunnel: &TunnelId) {
@@ -730,9 +783,10 @@ impl GxsTunnels {
     }
 
     /// startClientGxsTunnelConnection(): dig tunnels to `to`.
-    fn start_client_tunnel(&mut self, to: GxsId, from: GxsId) -> TunnelId {
+    fn start_client_tunnel(&mut self, to: GxsId, from: GxsId, service: u32) -> TunnelId {
         let tunnel_id = make_tunnel_id(&from, &to);
-        if self.contacts.contains_key(&tunnel_id) {
+        if let Some(c) = self.contacts.get_mut(&tunnel_id) {
+            c.services.insert(service); // shared with the other services
             return tunnel_id;
         }
         let mut hash = [0u8; 20];
@@ -754,6 +808,7 @@ impl GxsTunnels {
                 received_prints: HashMap::new(),
                 accepts_fast: false,
                 probed_fast: false,
+                services: HashSet::from([service]),
             },
         );
         info!("[gxs tunnel] digging tunnels from {from} to {to}");
@@ -787,7 +842,7 @@ impl GxsTunnels {
                 } else if self.is_own(&to) {
                     Err("that is one of your own identities".to_string())
                 } else {
-                    let id = self.start_client_tunnel(to, from);
+                    let id = self.start_client_tunnel(to, from, DISTANT_CHAT_SERVICE);
                     self.saved.insert(
                         id,
                         SavedChat { id: hex::encode(id), own_id: from.to_string(), to_id: to.to_string(), own_initiative: true },
@@ -811,7 +866,7 @@ impl GxsTunnels {
                                 let _ = reply.send(Err("broken saved chat".into()));
                                 return;
                             }
-                            self.start_client_tunnel(to.into(), own.into());
+                            self.start_client_tunnel(to.into(), own.into(), DISTANT_CHAT_SERVICE);
                         }
                         None => {
                             let _ = reply.send(Err("unknown distant chat".into()));
@@ -862,6 +917,36 @@ impl GxsTunnels {
                 let _ = reply.send(closed || self.saved.contains_key(&tunnel));
             }
             TunnelCmd::Forget(tunnel) => self.forget(&tunnel),
+            TunnelCmd::PluginOpen { to, from, service, reply } => {
+                let from = from.or_else(|| self.own_ids.read().ok().and_then(|o| o.iter().min().copied()));
+                let res = match from {
+                    None => Err("you have no identity yet".to_string()),
+                    Some(f) if !self.is_own(&f) => Err("that identity is not one of yours".to_string()),
+                    Some(_) if self.is_own(&to) => Err("that is one of your own identities".to_string()),
+                    Some(f) => Ok((hex::encode(self.start_client_tunnel(to, f, service)), f.to_string())),
+                };
+                let _ = reply.send(res);
+            }
+            TunnelCmd::PluginSend { tunnel, service, data } => {
+                if let Some(c) = self.contacts.get_mut(&tunnel) {
+                    c.services.insert(service);
+                    self.send_data(tunnel, service, &data);
+                    self.flush();
+                }
+            }
+            TunnelCmd::PluginClose { tunnel, service } => {
+                let last = match self.contacts.get_mut(&tunnel) {
+                    Some(c) => {
+                        c.services.remove(&service);
+                        c.services.is_empty() && !self.saved.contains_key(&tunnel)
+                    }
+                    None => false,
+                };
+                if last {
+                    self.close_tunnel(&tunnel);
+                }
+                self.notify_plugins();
+            }
             TunnelCmd::SetPermission(p) => {
                 self.permission = p.min(2);
                 if let Ok(mut g) = PERMISSION.lock() {
@@ -1025,6 +1110,10 @@ impl GxsTunnels {
         let mut list: Vec<DistantChatInfo> = vec![];
         let mut seen = HashSet::new();
         for (id, c) in &self.contacts {
+            // tunnels of plugins only (no chat on them) aren't chats
+            if !c.services.contains(&DISTANT_CHAT_SERVICE) && !self.saved.contains_key(id) {
+                continue;
+            }
             seen.insert(*id);
             list.push(DistantChatInfo {
                 id: hex::encode(id),
