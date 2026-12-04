@@ -38,6 +38,17 @@ nav button.active { background: var(--accent-soft); color: var(--accent); font-w
 nav button { display: flex; align-items: center; gap: 10px; }
 nav button::before { content: ""; width: 18px; height: 18px; flex-shrink: 0; background: currentColor; opacity: .75; -webkit-mask: var(--ic) center / contain no-repeat; mask: var(--ic) center / contain no-repeat; }
 nav button.active::before { opacity: 1; }
+nav button[data-tab=plugin] { --ic: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M10%204.5a2%202%200%201%201%204%200V6h3a1%201%200%200%201%201%201v3h-1.5a2%202%200%201%200%200%204H18v3a1%201%200%200%201-1%201h-3v-1.5a2%202%200%201%200-4%200V18H7a1%201%200%200%201-1-1v-3h1.5a2%202%200%201%200%200-4H6V7a1%201%200%200%201%201-1h3z%22/%3E%3C/svg%3E"); }
+#pluginFrame { display: block; width: 100%; height: calc(100vh - 53px - var(--sb)); border: 0; background: var(--panel); }
+main:has(section.active #pluginFrame) { padding: 0; }
+.plug { display: flex; gap: 14px; align-items: flex-start; padding: 16px 18px; margin-bottom: 12px; }
+.plug .ic { width: 42px; height: 42px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex-shrink: 0; }
+.plug .grow { flex: 1; min-width: 0; } .setPanel .card.plug h3 { margin: 0; font-size: 16px; border: 0; padding: 0; } .plug .ic svg { width: 24px; height: 24px; } .plug h3 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.plug .desc { margin: 4px 0 8px; } .plug .meta { font-size: 12.5px; color: var(--muted); }
+.plug .st { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--code); color: var(--muted); margin-left: 8px; vertical-align: 2px; }
+.plug .st.running { background: color-mix(in srgb, #1f9d55 15%, transparent); color: #1f9d55; } .plug .st.stopped { background: color-mix(in srgb, #d33 14%, transparent); color: #d33; }
+.plug .side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.plug pre { max-height: 180px; overflow: auto; font-size: 12px; background: var(--code); padding: 8px 10px; border-radius: 8px; margin: 8px 0 0; white-space: pre-wrap; }
 nav button .badge { margin-left: auto; }
 nav button[data-tab=home] { --ic: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%2010.5%2012%203l9%207.5V21h-6v-6H9v6H3z%22/%3E%3C/svg%3E"); }
 nav button[data-tab=friends] { --ic: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%229%22%20cy%3D%228%22%20r%3D%223.5%22/%3E%3Cpath%20d%3D%22M2.5%2020c.8-3.8%203.4-6%206.5-6s5.7%202.2%206.5%206%22/%3E%3Ccircle%20cx%3D%2217%22%20cy%3D%229%22%20r%3D%222.8%22/%3E%3Cpath%20d%3D%22M16%2014.2c2.9-.3%205%201.6%205.6%205%22/%3E%3C/svg%3E"); }
@@ -875,6 +886,7 @@ main:has(section.active .wire) { padding: 0; }
     <button data-tab="boards">Boards</button>
     <button data-tab="wire">Wire</button>
     <button data-tab="files" id="filesTab">Files</button>
+    <span id="pluginTabs" style="display:contents"></span>
     <button data-tab="settings">Settings</button>
   </nav>
   <main class="wide">
@@ -1304,6 +1316,7 @@ main:has(section.active .wire) { padding: 0; }
         <div class="card friendDetail" id="circleDetail"><p class="empty">Select a circle to see its members.</p></div>
       </div>
     </section>
+    <section id="plugin"><iframe id="pluginFrame" title="Plugin"></iframe></section>
     <section id="settings">
       <div class="setLayout">
         <div class="setNav">
@@ -1314,6 +1327,7 @@ main:has(section.active .wire) { padding: 0; }
           <button data-set="forums"><span><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>Forums</button>
           <button data-set="ipfilter"><span><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg></span>IP filter</button>
           <button data-set="services"><span><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></span>Services</button>
+          <button data-set="plugins"><span><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4.5a2 2 0 1 1 4 0V6h3a1 1 0 0 1 1 1v3h-1.5a2 2 0 1 0 0 4H18v3a1 1 0 0 1-1 1h-3v-1.5a2 2 0 1 0-4 0V18H7a1 1 0 0 1-1-1v-3h1.5a2 2 0 1 0 0-4H6V7a1 1 0 0 1 1-1h3z"/></svg></span>Plugins</button>
           <button data-set="appearance"><span><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17A8.5 8.5 0 0 0 12 3.5z" fill="currentColor"/></svg></span>Appearance</button>
         </div>
         <div class="setBody">
@@ -1443,6 +1457,12 @@ main:has(section.active .wire) { padding: 0; }
             <div id="svcList"><p class="empty">Loading…</p></div>
             <p class="note">A friend only gets the services that are on for it; RetroShare then stops using the others too. Changes apply at once.</p>
           </div>
+        </div>
+        <div class="setPanel" id="setp-plugins">
+          <h2>Plugins</h2>
+          <p class="lead">Separate programs that add features, like RetroShare's plugins. A plugin can speak the protocol of a RetroShare plugin and work together with a friend's RetroShare.</p>
+          <div id="plugList"><p class="empty">Loading…</p></div>
+          <p class="note" id="plugNote"></p>
         </div>
         <div class="setPanel" id="setp-appearance">
           <h2>Appearance</h2>
@@ -4438,7 +4458,54 @@ document.querySelectorAll(".setNav [data-set]").forEach((b) => b.onclick = () =>
   document.querySelectorAll(".setNav [data-set]").forEach((x) => x.classList.toggle("active", x === b));
   document.querySelectorAll(".setPanel").forEach((p) => p.classList.toggle("active", p.id === "setp-" + b.dataset.set));
   if (b.dataset.set === "ipfilter") loadIpFilter();
+  if (b.dataset.set === "plugins") loadPlugins();
 });
+// --- plugins (separate programs, see plugins/README.md) ----------------------------
+const PLUG_IC = "<svg viewBox='0 0 24 24' width='17' height='17' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M10 4.5a2 2 0 1 1 4 0V6h3a1 1 0 0 1 1 1v3h-1.5a2 2 0 1 0 0 4H18v3a1 1 0 0 1-1 1h-3v-1.5a2 2 0 1 0-4 0V18H7a1 1 0 0 1-1-1v-3h1.5a2 2 0 1 0 0-4H6V7a1 1 0 0 1 1-1h3z'/></svg>";
+async function loadPlugins() {
+  const r = await api("/rustyshare/plugins").catch(() => null);
+  if (!r || !r.retval) { $("plugList").innerHTML = "<p class='empty'>Plugins are not available.</p>"; return; }
+  $("plugNote").innerHTML = "Plugins are folders in <span class='mono'>" + esc(r.dir) + "</span>, each with a <span class='mono'>plugin.json</span> (see README.md there). Switching one on or off takes effect when rustyshare starts again.";
+  $("plugList").innerHTML = r.plugins.length ? r.plugins.map((p) => {
+    const st = p.state.state, restart = p.enabled !== p.active;
+    const label = restart ? (p.enabled ? "starts after a restart" : "stops after a restart") : st === "running" ? "running" : st === "disabled" ? "off" : st === "starting" ? "starting" : "stopped";
+    const svc = (p.services || []).map((x) => esc(x.name) + " <span class='mono'>" + esc(typeof x.id === "number" ? "0x" + x.id.toString(16) : x.id) + "</span>").join(", ");
+    return "<div class='card plug'><div class='ic'>" + PLUG_IC + "</div><div class='grow'><h3>" + esc(p.name) + "<small>" + esc(p.version || "") + (p.author ? " · " + esc(p.author) : "") + "</small><span class='st " + (restart ? "" : st) + "'>" + label + "</span></h3>" +
+      "<div class='desc'>" + esc(p.description || "") + "</div>" +
+      (svc ? "<div class='meta'>Services: " + svc + "</div>" : "") +
+      (st === "stopped" && p.state.detail ? "<div class='meta' style='color:#d33'>" + esc(p.state.detail) + "</div>" : "") +
+      (p.log && p.log.length ? "<details><summary class='meta' style='cursor:pointer'>Log</summary><pre>" + esc(p.log.join("\n")) + "</pre></details>" : "") +
+      "</div><div class='side'><label class='note' style='display:flex;gap:6px;align-items:center;margin:0'><input type='checkbox' data-plug='" + esc(p.name) + "'" + (p.enabled ? " checked" : "") + " style='width:auto'> Enabled</label>" +
+      (p.page && st === "running" ? "<button class='btn ghost' data-plugopen='" + esc(p.name) + "'>Open</button>" : "") + "</div></div>";
+  }).join("") : "<div class='card'><p class='empty'>No plugins yet. Put a plugin folder in the plugins folder and reload this page.</p></div>";
+  $("plugList").querySelectorAll("[data-plug]").forEach((c) => c.onchange = async () => {
+    const res = await api("/rustyshare/pluginEnable", { name: c.dataset.plug, enabled: c.checked }).catch(() => null);
+    if (!res || !res.retval) alert((res && res.errorMessage) || "Could not change the plugin");
+    loadPlugins();
+  });
+  $("plugList").querySelectorAll("[data-plugopen]").forEach((b) => b.onclick = () => openPluginTab(b.dataset.plugopen));
+  renderPluginTabs(r.plugins);
+}
+// a tab for each running plugin with a page
+let pluginList = [];
+function renderPluginTabs(list) {
+  pluginList = list;
+  const cur = document.querySelector("nav button[data-tab=plugin].active");
+  $("pluginTabs").innerHTML = list.filter((p) => p.page && p.active).map((p) =>
+    "<button data-tab='plugin' data-plugin='" + esc(p.name) + "'>" + esc(p.name.charAt(0).toUpperCase() + p.name.slice(1)) + "</button>").join("");
+  $("pluginTabs").querySelectorAll("button").forEach((b) => {
+    if (cur && cur.dataset.plugin === b.dataset.plugin) b.classList.add("active");
+    b.onclick = () => openPluginTab(b.dataset.plugin);
+  });
+}
+function openPluginTab(name) {
+  document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("active", x.dataset.plugin === name));
+  document.querySelectorAll("section").forEach((s) => s.classList.toggle("active", s.id === "plugin"));
+  document.querySelector("main").classList.add("wide");
+  const src = "/rustyshare/pluginPage/" + encodeURIComponent(name) + "/";
+  if ($("pluginFrame").getAttribute("src") !== src) $("pluginFrame").setAttribute("src", src);
+}
+api("/rustyshare/plugins").then((r) => { if (r && r.retval) renderPluginTabs(r.plugins); }).catch(() => {});
 // --- IP filter (p3BanList) ------------------------------------------------------
 const IPF_REASON = { 1: "manual", 2: "DHT", 3: "automatic /24" };
 const IPF_ORIGIN = { 1: "you", 2: "a friend", 3: "friend of friend" };

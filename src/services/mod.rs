@@ -309,6 +309,12 @@ impl Services {
         // our identity keys and who may read circle-restricted groups, for all GXS services
         crate::gxs::circle_crypto::spawn_refresher(dc.to_owned());
 
+        // plugins (separate programs, see plugins.rs): their services, then start them
+        for (ty, tx, info, handle) in crate::plugins::core_services(&core_tx) {
+            services.add_service(ty, tx, info, handle);
+        }
+        crate::plugins::start(dc.to_owned(), core_tx.clone());
+
         services
     }
 

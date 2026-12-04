@@ -124,7 +124,8 @@ impl Header {
                 size,
             } => {
                 let mut data: [u8; 8] = [0; 8];
-                let t = ((self.version() as u32) << 24 | (service as u32) << 8 | (sub_type as u32))
+                // u16::from(): plugin services carry their real id (not the enum value)
+                let t = ((self.version() as u32) << 24 | (u16::from(service) as u32) << 8 | (sub_type as u32))
                     as u32;
                 NetworkEndian::write_u32(&mut data[0..4], t);
                 NetworkEndian::write_u32(&mut data[4..8], size);

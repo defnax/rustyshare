@@ -12,7 +12,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::model::DataCore;
 
-use super::{avatar, banlist, channels, circles, wire, chats, files, forums, mail, identity, peers, posted, reputation, service_control, settings, status};
+use super::{avatar, banlist, plugins, channels, circles, wire, chats, files, forums, mail, identity, peers, posted, reputation, service_control, settings, status};
 
 // rsEvents/registerEventsHandler
 struct SSEClient<T>(UnboundedReceiver<T>);
@@ -135,7 +135,13 @@ pub async fn run_actix(data_core: Arc<DataCore>) {
                     // node avatars
                     .service(avatar::avatars)
                     .service(avatar::node_avatar)
-                    .service(avatar::set_own_avatar),
+                    .service(avatar::set_own_avatar)
+                    // plugins
+                    .service(plugins::list)
+                    .service(plugins::enable)
+                    .service(plugins::call)
+                    .service(plugins::events)
+                    .service(plugins::page),
             )
             // // debug
             // .service(test)

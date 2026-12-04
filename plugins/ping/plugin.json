@@ -1,0 +1,11 @@
+{
+  "name": "ping",
+  "description": "Example plugin: measures how fast your friends with the same plugin answer. Shows how rustyshare plugins work.",
+  "version": "1.0",
+  "author": "rustyshare",
+  "command": ["python", "ping.py"],
+  "services": [
+    { "id": "0xc0de", "name": "rustyshare ping", "major": 1, "minor": 0 }
+  ],
+  "page": "index.html"
+}

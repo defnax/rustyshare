@@ -1,0 +1,41 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Ping</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 0; padding: 20px 24px; color: #1f2328; background: #fff; }
+  @media (prefers-color-scheme: dark) { body { color: #e6e6e6; background: #1b1c1f; } td, th { border-color: #333 !important; } }
+  h2 { margin: 0 0 4px; } p { color: #777; margin: 0 0 16px; }
+  table { border-collapse: collapse; width: 100%; max-width: 640px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e5e5e5; }
+  button { font: inherit; padding: 5px 12px; border-radius: 8px; border: 1px solid #c45a1f; background: #c45a1f; color: #fff; cursor: pointer; }
+  button.ghost { background: none; color: #c45a1f; }
+  .ms { font-variant-numeric: tabular-nums; font-weight: 600; }
+</style></head>
+<body>
+<h2>Ping</h2>
+<p>Example plugin: how fast friends who also run it answer (every 30 seconds, or now).</p>
+<button id="all">Ping everybody</button>
+<table><thead><tr><th>Friend</th><th>Answer time</th><th></th></tr></thead><tbody id="list"></tbody></table>
+<script>
+// a plugin page talks to its plugin through rustyshare
+const NAME = "ping";
+const call = (method, params) => fetch("/rustyshare/plugins/" + NAME + "/call", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ method, params }) }).then((r) => r.json());
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+async function refresh() {
+  const r = await call("status", {});
+  const friends = (r.result && r.result.friends) || [];
+  document.getElementById("list").innerHTML = friends.length ? friends.map((f) =>
+    "<tr><td>" + esc(f.name || f.id) + "</td><td class='ms'>" + (f.rtt !== undefined ? f.rtt + " ms" : "–") + "</td><td><button class='ghost' data-p='" + esc(f.id) + "'>Ping</button></td></tr>").join("")
+    : "<tr><td colspan='3'>" + (r.retval ? "No friend online." : esc(r.errorMessage || "The plugin is not running.")) + "</td></tr>";
+  document.querySelectorAll("[data-p]").forEach((b) => b.onclick = () => call("ping", { peer: b.dataset.p }));
+}
+document.getElementById("all").onclick = () => call("ping", {});
+// new answers arrive as events
+let after = 0;
+async function poll() {
+  const r = await fetch("/rustyshare/plugins/" + NAME + "/events", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ after }) }).then((x) => x.json()).catch(() => null);
+  if (r && r.retval) { if (r.events.length) refresh(); after = r.last; }
+  setTimeout(poll, 2000);
+}
+refresh(); poll();
+</script>
+</body></html>

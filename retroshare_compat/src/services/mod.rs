@@ -88,6 +88,112 @@ pub enum ServiceType {
     GxsTrans = SERVICE_GXS_TRANS,
 
     SliceProbe = SLICE_PROBE,
+
+    /// Services of rustyshare plugins (see `register_plugin_service()`): their ids are
+    /// only known at run time, each one gets a slot. The discriminants are slot
+    /// numbers, never sent: converting to u16 gives the plugin's real service id.
+    Plugin0 = 0xff00,
+    Plugin1 = 0xff01,
+    Plugin2 = 0xff02,
+    Plugin3 = 0xff03,
+    Plugin4 = 0xff04,
+    Plugin5 = 0xff05,
+    Plugin6 = 0xff06,
+    Plugin7 = 0xff07,
+    Plugin8 = 0xff08,
+    Plugin9 = 0xff09,
+    Plugin10 = 0xff0a,
+    Plugin11 = 0xff0b,
+    Plugin12 = 0xff0c,
+    Plugin13 = 0xff0d,
+    Plugin14 = 0xff0e,
+    Plugin15 = 0xff0f,
+}
+
+/// the real service ids of the plugin slots (0: free)
+static PLUGIN_SLOTS: std::sync::RwLock<[u16; 16]> = std::sync::RwLock::new([0; 16]);
+
+const PLUGIN_TYPES: [ServiceType; 16] = [
+    ServiceType::Plugin0,
+    ServiceType::Plugin1,
+    ServiceType::Plugin2,
+    ServiceType::Plugin3,
+    ServiceType::Plugin4,
+    ServiceType::Plugin5,
+    ServiceType::Plugin6,
+    ServiceType::Plugin7,
+    ServiceType::Plugin8,
+    ServiceType::Plugin9,
+    ServiceType::Plugin10,
+    ServiceType::Plugin11,
+    ServiceType::Plugin12,
+    ServiceType::Plugin13,
+    ServiceType::Plugin14,
+    ServiceType::Plugin15,
+];
+
+/// Gives a plugin's service id (like RetroChess' 0xc4e5) a `ServiceType`, so its
+/// packets are parsed, routed and sent like those of built-in services. `None` when
+/// the id belongs to a built-in service or all 16 slots are taken.
+pub fn register_plugin_service(id: u16) -> Option<ServiceType> {
+    if id == 0 || !matches!(ServiceType::from_known(id), ServiceType::Unknown) {
+        return None; // a built-in service
+    }
+    let mut slots = PLUGIN_SLOTS.write().ok()?;
+    if let Some(i) = slots.iter().position(|s| *s == id) {
+        return Some(PLUGIN_TYPES[i]);
+    }
+    let i = slots.iter().position(|s| *s == 0)?;
+    slots[i] = id;
+    Some(PLUGIN_TYPES[i])
+}
+
+fn plugin_slot(id: u16) -> Option<ServiceType> {
+    let slots = PLUGIN_SLOTS.read().ok()?;
+    slots.iter().position(|s| *s == id && id != 0).map(|i| PLUGIN_TYPES[i])
+}
+
+fn plugin_id(ty: ServiceType) -> u16 {
+    let i = (ty as u16 - 0xff00) as usize;
+    PLUGIN_SLOTS.read().map(|s| s[i]).unwrap_or(0)
+}
+
+impl ServiceType {
+    /// built-in services only
+    fn from_known(t: u16) -> ServiceType {
+        use ServiceType::*;
+
+        match t {
+            SERVICE_BWCTRL => BwCtrl,
+            SERVICE_CHAT => Chat,
+            SERVICE_DISCOVERY => Discovery,
+            SERVICE_HEARTBEAT => Heartbeat,
+            SERVICE_MSG => Mail,
+            SERVICE_GROUTER => GRouter,
+            SERVICE_FILE_TRANSFER => FileTransfer,
+            SERVICE_FILE_DATABASE => FileDatabase,
+            SERVICE_GXS_TUNNEL => GxsTunnel,
+            SERVICE_BANLIST => BanList,
+            SERVICE_RTT => Rtt,
+            SERVICE_SERVICE_INFO => ServiceInfo,
+            SERVICE_STATUS => Status,
+            SERVICE_TURTLE => Turtle,
+
+            SERVICE_GXS_GXSID => GxsId,
+            SERVICE_GXS_PHOTO => Photo,
+            SERVICE_GXS_WIKI => Wiki,
+            SERVICE_GXS_WIRE => Wire,
+            SERVICE_GXS_FORUMS => Forums,
+            SERVICE_GXS_POSTED => Posted,
+            SERVICE_GXS_CHANNELS => Channels,
+            SERVICE_GXS_GXSCIRCLE => GxsCircle,
+            SERVICE_GXS_REPUTATION => Reputation,
+            SERVICE_GXS_TRANS => GxsTrans,
+
+            SLICE_PROBE => SliceProbe,
+            _ => Unknown,
+        }
+    }
 }
 
 impl From<&u16> for ServiceType {
@@ -123,10 +229,13 @@ impl From<&u16> for ServiceType {
 
             SLICE_PROBE => SliceProbe,
 
-            x @ _ => {
-                warn!("unknown service {x}");
-                Unknown
-            }
+            x @ _ => match plugin_slot(x) {
+                Some(ty) => ty,
+                None => {
+                    warn!("unknown service {x}");
+                    Unknown
+                }
+            },
         }
     }
 }
@@ -171,6 +280,9 @@ impl From<ServiceType> for u16 {
             GxsTrans => SERVICE_GXS_TRANS,
 
             SliceProbe => SLICE_PROBE,
+
+            Plugin0 | Plugin1 | Plugin2 | Plugin3 | Plugin4 | Plugin5 | Plugin6 | Plugin7 | Plugin8 | Plugin9
+            | Plugin10 | Plugin11 | Plugin12 | Plugin13 | Plugin14 | Plugin15 => plugin_id(s),
         }
     }
 }

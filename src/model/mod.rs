@@ -200,6 +200,8 @@ impl DataCore {
         // IP filter (black / white list, friends' ban lists)
         crate::banlist::load(peers_cfg.config_dir());
         crate::avatar::load(peers_cfg.config_dir());
+        // before the services: plugin services get their slots here
+        crate::plugins::load(peers_cfg.config_dir());
         // shared folders, downloads (Downloads and Partials in the location folder)
         let config_dir = peers_cfg.config_dir();
         let location_dir = config_dir.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| config_dir.clone());

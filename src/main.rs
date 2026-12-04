@@ -34,6 +34,7 @@ use tokio::select;
 use ::retroshare_compat::basics::*;
 
 mod avatar;
+mod plugins;
 mod bandwidth;
 mod banlist;
 mod contacts;

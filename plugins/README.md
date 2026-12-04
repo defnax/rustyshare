@@ -1,0 +1,71 @@
+# rustyshare plugins
+
+A plugin is a separate program that rustyshare starts. It can be written in any
+language: rustyshare talks to it with one JSON object per line on its standard
+input and output.
+
+RetroShare's plugins are C++ libraries for libretroshare and Qt, so rustyshare can't
+load them. A rustyshare plugin can speak the same protocol (same service id and
+items), so it works together with the RetroShare plugin of a friend.
+
+## Folder
+
+Each plugin is a folder here (or in the folder `RUSTYSHARE_PLUGINS` names) with a
+`plugin.json`:
+
+```json
+{
+  "name": "ping",
+  "description": "what it does",
+  "version": "1.0",
+  "author": "you",
+  "command": ["python", "ping.py"],
+  "services": [ { "id": "0xc0de", "name": "rustyshare ping", "major": 1, "minor": 0 } ],
+  "page": "index.html"
+}
+```
+
+- `command`: the program and its arguments, started in the plugin's folder
+  (on Windows maybe `["py", "ping.py"]`, or an `.exe`).
+- `services`: the service ids the plugin handles. They are announced to friends like
+  rustyshare's own services (with the versions given), and packets of these services
+  go to the plugin. Ids of built-in services can't be used; at most 16 in total.
+- `page`: optional web page (a file of the folder) shown as a tab in rustyshare.
+
+Enable a plugin in Settings › Plugins; it starts at the next start of rustyshare.
+If it ends, rustyshare starts it again after a pause.
+
+## Messages
+
+rustyshare → plugin:
+
+| type | fields |
+|---|---|
+| `hello` | `api` (1), `ownId`, `ownName`, `services` |
+| `peers` | `online`: `[{id, name}]`, sent when it changes |
+| `packet` | `peer`, `service`, `subType`, `data` (base64, the item without the 8-byte header) |
+| `request` | `id`, `method`, `params`: a call from the plugin's page, answer with `reply` |
+
+plugin → rustyshare:
+
+| type | fields |
+|---|---|
+| `send` | `peer`, `service`, `subType`, `data` (base64): a packet to a friend |
+| `reply` | `id`, `result`: the answer to a `request` |
+| `event` | `data`: something new for the page |
+| `log` | `level` (`info`, `warn`, `error`, `debug`), `msg` |
+
+Lines that are not JSON go to the plugin's log, like its standard error.
+
+## Page
+
+The page is served at `/rustyshare/pluginPage/<name>/<file>` and shown in a frame.
+It talks to its plugin with:
+
+- `POST /rustyshare/plugins/<name>/call` `{method, params}` → `{retval, result}`
+- `POST /rustyshare/plugins/<name>/events` `{after}` → `{last, events, running}`
+  (poll it, pass `last` as the next `after`)
+
+and can use rustyshare's whole web API (`/rsPeers/…`, `/rsIdentity/…`, …).
+
+See `ping/` for a small example in Python.

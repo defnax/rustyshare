@@ -5,6 +5,7 @@ pub mod actix;
 
 pub(self) mod avatar;
 pub(self) mod banlist;
+pub(self) mod plugins;
 pub(self) mod circles;
 pub(self) mod wire;
 pub(self) mod files;
