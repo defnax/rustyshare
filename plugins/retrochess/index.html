@@ -54,6 +54,16 @@
   #promo div { background: var(--bg); padding: 14px; border-radius: 12px; display: flex; gap: 8px; }
   #promo button { font-size: 40px; width: 64px; height: 64px; padding: 0; background: var(--light); border-color: var(--dark); color: #111; }
   .hint { color: var(--muted); font-size: 12px; }
+  .finder { position: relative; margin: 8px 0; }
+  .finder input { width: 100%; }
+  #found { display: none; position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px #0002; padding: 4px; z-index: 5; max-height: 330px; overflow-y: auto; }
+  #found.open { display: block; }
+  .hit { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+  .hit.on, .hit:hover { background: var(--card); }
+  .hit .av { width: 28px; height: 28px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 600; font-size: 13px; }
+  .hit .t { min-width: 0; flex: 1; } .hit .t b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hit .t small { color: var(--muted); font: 11px ui-monospace, monospace; }
+  .hit .plus { color: var(--acc); font-size: 18px; } #found .empty { padding: 8px; }
 </style></head>
 <body>
 <aside>
@@ -72,8 +82,7 @@
   <div class="row"><select id="tc" title="Time control">
     <option value="">No clock</option><option>1+0</option><option>3+2</option><option selected>5+3</option><option>10+5</option><option>15+10</option><option>30+0</option>
   </select><span class="hint">for invitations</span></div>
-  <div class="row"><input id="addId" list="known" placeholder="Identity id or name"><button id="add">Add</button></div>
-  <datalist id="known"></datalist>
+  <div class="finder"><input id="addId" placeholder="Add a contact: name or identity id" autocomplete="off" spellcheck="false"><div id="found"></div></div>
   <div id="notes"></div>
 </aside>
 <main>
@@ -99,7 +108,7 @@ let st = null, game = null, current = null, selected = null, fetchedAt = 0, know
 async function loadKnown() {
   const r = await post("/rsIdentity/getIdentitiesSummaries").catch(() => ({ ids: [] }));
   known = {};
-  $("known").innerHTML = (r.ids || []).map((g) => { known[g.mGroupId] = g.mGroupName; return "<option value='" + esc(g.mGroupId) + "'>" + esc(g.mGroupName) + "</option>"; }).join("");
+  (r.ids || []).forEach((g) => { known[g.mGroupId] = g.mGroupName; });
 }
 
 async function refresh() {
@@ -242,13 +251,45 @@ document.body.addEventListener("click", async (e) => {
 });
 
 $("me").onchange = () => call("setMe", { id: $("me").value });
-$("add").onclick = async () => {
-  let v = $("addId").value.trim();
-  const byName = Object.entries(known).filter(([, n]) => n.toLowerCase() === v.toLowerCase());
-  if (!/^[0-9a-f]{32}$/i.test(v) && byName.length === 1) v = byName[0][0];
-  const r = await call("addContact", { peer: v, name: known[v.toLowerCase()] || "" });
-  if (r.error) alertNote(r.error); else { $("addId").value = ""; refresh(); }
+// contact search: names or ids of the identities rustyshare knows
+let hits = [], hitOn = 0;
+const hue = (id) => parseInt(id.slice(0, 6), 16) % 360;
+function findHits(q) {
+  q = q.trim().toLowerCase();
+  if (!q) return [];
+  const skip = new Set([...(st ? st.contacts.map((c) => c.id) : []), ...(st ? st.ownIds.map((o) => o.id) : [])]);
+  const res = Object.entries(known).filter(([id, n]) => !skip.has(id) && (n.toLowerCase().includes(q) || id.startsWith(q)));
+  res.sort((a, b) => (b[1].toLowerCase().startsWith(q) - a[1].toLowerCase().startsWith(q)) || a[1].localeCompare(b[1]));
+  if (/^[0-9a-f]{32}$/.test(q) && !known[q] && !skip.has(q)) res.unshift([q, ""]);
+  return res.slice(0, 8);
+}
+function showHits() {
+  const q = $("addId").value;
+  hits = findHits(q); hitOn = 0;
+  const box = $("found");
+  box.classList.toggle("open", !!q.trim());
+  box.innerHTML = hits.length ? hits.map(([id, n], i) => "<div class='hit" + (i === hitOn ? " on" : "") + "' data-hit='" + i + "'><span class='av' style='background:hsl(" + hue(id) + " 45% 45%)'>" +
+    esc((n || "?").trim().charAt(0).toUpperCase()) + "</span><span class='t'><b>" + esc(n || "Unknown identity") + "</b><small>" + esc(id.slice(0, 16)) + "…</small></span><span class='plus'>+</span></div>").join("")
+    : "<div class='empty'>No identity found. Paste a full identity id (32 characters).</div>";
+}
+async function addHit(i) {
+  const h = hits[i]; if (!h) return;
+  const r = await call("addContact", { peer: h[0], name: h[1] });
+  if (r.error) return alertNote(r.error);
+  $("addId").value = ""; $("found").classList.remove("open"); refresh();
+}
+$("addId").oninput = showHits;
+$("addId").onfocus = () => { if ($("addId").value.trim()) showHits(); };
+$("addId").onkeydown = (e) => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault(); if (!hits.length) return;
+    hitOn = (hitOn + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length;
+    document.querySelectorAll(".hit").forEach((x, i) => x.classList.toggle("on", i === hitOn));
+  } else if (e.key === "Enter") { e.preventDefault(); addHit(hitOn); }
+  else if (e.key === "Escape") $("found").classList.remove("open");
 };
+$("found").onmousedown = (e) => { const h = e.target.closest("[data-hit]"); if (h) { e.preventDefault(); addHit(+h.dataset.hit); } };
+$("addId").onblur = () => setTimeout(() => $("found").classList.remove("open"), 150);
 
 let after = 0;
 async function poll() {
