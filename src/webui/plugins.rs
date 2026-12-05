@@ -27,6 +27,7 @@ pub async fn list() -> Result<impl Responder> {
                 "enabled": m.is_enabled(&p.manifest.name),
                 "active": p.active,
                 "state": p.state(),
+                "badge": p.badge(),
                 "log": log[log.len().saturating_sub(30)..],
             })
         })
@@ -84,6 +85,15 @@ pub async fn events(path: web::Path<String>, params: web::Json<EventsIn>) -> Res
     let (last, events) = p.events_after(params.after);
     let running = matches!(p.state(), RunState::Running);
     Ok(web::Json(json!({ "retval": true, "last": last, "events": events, "running": running })))
+}
+
+/// for the main window: new popups of all plugins and the numbers on their tabs
+#[post("/pluginNotices")]
+pub async fn notices(params: web::Json<EventsIn>) -> Result<impl Responder> {
+    let Some(m) = manager() else { return Ok(web::Json(json!({ "retval": false }))) };
+    let (last, notices) = crate::plugins::notices_after(params.after);
+    let badges: serde_json::Map<String, Value> = m.plugins.iter().map(|p| (p.manifest.name.clone(), json!(p.badge()))).collect();
+    Ok(web::Json(json!({ "retval": true, "last": last, "notices": notices, "badges": badges })))
 }
 
 /// the files of a plugin's folder (its page)

@@ -23,7 +23,9 @@
 //!   `packet` {peer, service, subType, data (base64)} for its services;
 //!   `request` {id, method, params} from its page; `stop`
 //! - from the plugin: `send` {peer, service, subType, data}; `reply` {id, result}
-//!   to a request; `event` {data} for its page; `log` {level, msg}
+//!   to a request; `event` {data} for its page; `log` {level, msg};
+//!   `notify` {text, title?} for a popup in the main window; `badge` {count} for the
+//!   number on its tab
 //! - GXS tunnels (encrypted connections between identities, through friends of
 //!   friends), for the ids in `tunnelServices`: from the plugin `tunnelOpen` {to, own?,
 //!   service, ref}, `tunnelSend` {tunnel, service, data}, `tunnelClose` {tunnel,
@@ -69,6 +71,10 @@ const API: u32 = 1;
 const SETTINGS_FILE: &str = "rustyshare_plugins.json";
 /// events kept for the page
 const MAX_EVENTS: usize = 500;
+/// popups for the main window, kept per plugin
+const MAX_NOTICES: usize = 20;
+/// numbers the popups of all plugins
+static NOTICE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct ServiceDef {
@@ -160,6 +166,8 @@ pub struct Plugin {
     events: Mutex<VecDeque<(u64, Value)>>,
     log: Mutex<VecDeque<String>>,
     next: AtomicU64,
+    notices: Mutex<VecDeque<(u64, Value)>>,
+    badge: AtomicU64,
 }
 
 impl Plugin {
@@ -221,6 +229,15 @@ impl Plugin {
     }
 
     /// events for the page newer than `after`: (last sequence number, events)
+    /// the number on the plugin's tab (0 when it isn't running)
+    pub fn badge(&self) -> u64 {
+        if matches!(self.state(), RunState::Running) {
+            self.badge.load(Ordering::Relaxed)
+        } else {
+            0
+        }
+    }
+
     pub fn events_after(&self, after: u64) -> (u64, Vec<Value>) {
         let ev = self.events.lock().unwrap_or_else(|e| e.into_inner());
         let last = ev.back().map(|(n, _)| *n).unwrap_or(after);
@@ -282,6 +299,25 @@ impl Plugin {
                 }
                 self.add_log(text);
             }
+            "notify" => {
+                let text = msg["text"].as_str().unwrap_or("").trim();
+                if text.is_empty() {
+                    return;
+                }
+                let n = NOTICE_SEQ.fetch_add(1, Ordering::Relaxed);
+                let notice = json!({
+                    "seq": n,
+                    "plugin": self.manifest.name,
+                    "title": msg["title"].as_str().unwrap_or(""),
+                    "text": text.chars().take(300).collect::<String>(),
+                });
+                let mut list = self.notices.lock().unwrap_or_else(|e| e.into_inner());
+                list.push_back((n, notice));
+                while list.len() > MAX_NOTICES {
+                    list.pop_front();
+                }
+            }
+            "badge" => self.badge.store(msg["count"].as_u64().unwrap_or(0), Ordering::Relaxed),
             "tunnelOpen" | "tunnelSend" | "tunnelClose" => self.tunnel_command(&msg),
             other => debug!("[plugin {}] unknown message '{other}'", self.manifest.name),
         }
@@ -388,6 +424,18 @@ pub struct Manager {
 
 static MANAGER: OnceLock<Manager> = OnceLock::new();
 
+/// the popups of all plugins since `after`, and the newest number
+pub fn notices_after(after: u64) -> (u64, Vec<Value>) {
+    let mut res: Vec<(u64, Value)> = Vec::new();
+    for p in manager().map(|m| m.plugins.as_slice()).unwrap_or(&[]) {
+        let list = p.notices.lock().unwrap_or_else(|e| e.into_inner());
+        res.extend(list.iter().filter(|(n, _)| *n > after).cloned());
+    }
+    res.sort_by_key(|(n, _)| *n);
+    let last = NOTICE_SEQ.load(Ordering::Relaxed) - 1;
+    (last.max(after), res.into_iter().map(|(_, v)| v).collect())
+}
+
 pub fn manager() -> Option<&'static Manager> {
     MANAGER.get()
 }
@@ -449,6 +497,8 @@ pub fn load(config_dir: PathBuf) {
             events: Mutex::new(VecDeque::new()),
             log: Mutex::new(VecDeque::new()),
             next: AtomicU64::new(1),
+            notices: Mutex::new(VecDeque::new()),
+            badge: AtomicU64::new(0),
         }));
     }
     let _ = MANAGER.set(Manager { dir, settings_file, enabled: Mutex::new(enabled), plugins });

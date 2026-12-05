@@ -56,14 +56,27 @@ def log(text, level="info"):
     write({"type": "log", "level": level, "msg": text})
 
 
+last_badge = [-1]
+
+
 def changed(peer=None):
     write({"type": "event", "data": {"kind": "update", "peer": peer}})
+    # the number on the Chess tab in rustyshare's menu: what waits for us
+    with lock:
+        n = len(invites_in) + sum(1 for g in games.values() if g.my_turn() or (not g.finished and g.draw_from_peer)
+                                  or (g.finished and g.rematch_from_peer is not None))
+    if n != last_badge[0]:
+        last_badge[0] = n
+        write({"type": "badge", "count": n})
 
 
-def note(text, peer=None):
+def note(text, peer=None, alert=False):
+    """a line on the page; alert: also a popup in rustyshare's main window"""
     with lock:
         notes.append({"time": time.time(), "text": text, "peer": peer})
         del notes[:-20]
+    if alert:
+        write({"type": "notify", "title": "Chess", "text": text})
     changed(peer)
 
 
@@ -149,7 +162,7 @@ def on_tunnel_opened(msg):
                 presence[peer]["status"] = "offline"
             if any(m.get("type") == "chess_invite" for m in dropped):
                 invites_out.pop(peer, None)
-                note("Can't reach %s: %s" % (name_of(peer), msg["error"]), peer)
+                note("Can't reach %s: %s" % (name_of(peer), msg["error"]), peer, True)
             changed(peer)
             return
         t = msg["tunnel"]
@@ -299,11 +312,11 @@ class Game:
         }
 
 
-def start_game(peer, own, side, game_id, tc):
+def start_game(peer, own, side, game_id, tc, alert=False):
     games[peer] = Game(peer, own, side, game_id, tc)
     invites_in.pop(peer, None)
     invites_out.pop(peer, None)
-    note("Game with %s started, you play %s" % (name_of(peer), "white" if side == 0 else "black"), peer)
+    note("Game with %s started, you play %s" % (name_of(peer), "white" if side == 0 else "black"), peer, alert)
 
 
 def action(peer, text):
@@ -379,6 +392,17 @@ def game_action(peer, text):
     g = games.get(peer)
     if not g:
         return
+    was_over = g.finished
+    apply_game_action(g, peer, text)
+    if g.finished and not was_over:
+        outcome = "Draw" if g.result == "1/2-1/2" else "Game over" if g.result == "*" else \
+            "You won" if (g.result == "1-0") == (g.colour == WHITE) else "You lost"
+        note("%s against %s: %s" % (outcome, name_of(peer), g.reason), peer, True)
+    elif text == "draw_offer" and g.draw_from_peer:
+        note("%s offers a draw" % name_of(peer), peer, True)
+
+
+def apply_game_action(g, peer, text):
     if text.startswith("move:"):
         return remote_move(g, text)
     if text.startswith("promotion:"):
@@ -394,10 +418,10 @@ def game_action(peer, text):
             g.draw_from_peer = True
     elif text == "draw_decline":
         g.draw_offered = False
-        note("%s declined the draw" % name_of(peer), peer)
+        note("%s declined the draw" % name_of(peer), peer, True)
     elif text == "rematch_decline":
         g.rematch_sent = False
-        note("%s declined the rematch" % name_of(peer), peer)
+        note("%s declined the rematch" % name_of(peer), peer, True)
     elif g.finished:
         pass
     elif text == "abort":
@@ -438,23 +462,23 @@ def handle_chess(peer, own, m):
             return  # a game is running with this peer
         invites_in[peer] = {"game_id": m.get("game_id") or "", "tc": m.get("tc") if parse_tc(m.get("tc")) else None,
                             "own": own, "time": time.time()}
-        note("%s invites you to a game%s" % (name_of(peer), (" (%s)" % m["tc"]) if parse_tc(m.get("tc")) else ""), peer)
+        note("%s invites you to a game%s" % (name_of(peer), (" (%s)" % m["tc"]) if parse_tc(m.get("tc")) else ""), peer, True)
     elif t == "chess_busy":
         if invites_out.pop(peer, None):
-            note("%s is busy" % name_of(peer), peer)
+            note("%s is busy" % name_of(peer), peer, True)
     elif t == "chess_accept":
         inv = invites_out.get(peer)
         if not inv:
             return
         side = 1 if int(m.get("color", 1)) == 0 else 0  # they sent their own side
         tc = m.get("tc") if parse_tc(m.get("tc")) else inv.get("tc")
-        start_game(peer, own, side, m.get("game_id") or inv["game_id"], tc)
+        start_game(peer, own, side, m.get("game_id") or inv["game_id"], tc, alert=True)
     elif t == "chess_cancel":
         if invites_in.pop(peer, None):
-            note("%s withdrew the invitation" % name_of(peer), peer)
+            note("%s withdrew the invitation" % name_of(peer), peer, True)
     elif t == "chess_reject":
         if invites_out.pop(peer, None):
-            note("%s declined your invitation" % name_of(peer), peer)
+            note("%s declined your invitation" % name_of(peer), peer, True)
     elif t == "player_leave":
         invites_in.pop(peer, None)
         g = games.get(peer)
@@ -462,6 +486,7 @@ def handle_chess(peer, own, m):
             g.left = True
             if not g.finished:
                 g.finish("*", "Opponent left the game")
+                note("%s left the game" % name_of(peer), peer, True)
             changed(peer)
     elif t == "rematch":
         g = games.get(peer)
@@ -471,10 +496,10 @@ def handle_chess(peer, own, m):
         incoming = m.get("game_id") or ""
         if g.rematch_sent:
             game_id = min(incoming, g.game_id) if incoming else g.game_id
-            start_game(peer, g.own, 1 if their_colour == 0 else 0, game_id, g.tc)
+            start_game(peer, g.own, 1 if their_colour == 0 else 0, game_id, g.tc, alert=True)
         else:
             g.rematch_from_peer = (their_colour, incoming)
-            note("%s asks for a rematch" % name_of(peer), peer)
+            note("%s asks for a rematch" % name_of(peer), peer, True)
     elif t == "game_action":
         game_action(peer, str(m.get("action", "")))
     elif t == "chess_watch_req":
@@ -515,7 +540,7 @@ def ticker():
                 if c and g.my_turn() and c["white" if g.colour == WHITE else "black"] <= 0:
                     action(g.peer, "timeout")
                     g.lose("You ran out of time")
-                    changed(g.peer)
+                    note("You lost against %s: you ran out of time" % name_of(g.peer), g.peer, True)
             for peer in [p for p, i in invites_out.items() if t - i["time"] > 600]:
                 invites_out.pop(peer)
                 changed(peer)

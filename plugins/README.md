@@ -55,6 +55,8 @@ plugin → rustyshare:
 | `reply` | `id`, `result`: the answer to a `request` |
 | `event` | `data`: something new for the page |
 | `log` | `level` (`info`, `warn`, `error`, `debug`), `msg` |
+| `notify` | `text`, `title` (optional): a popup in rustyshare's main window (not while the plugin's tab is open); a click opens the tab |
+| `badge` | `count`: the number on the plugin's tab in the menu (0 hides it) |
 
 Lines that are not JSON go to the plugin's log, like its standard error.
 

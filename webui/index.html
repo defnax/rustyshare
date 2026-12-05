@@ -50,7 +50,12 @@ main:has(section.active #pluginFrame) { padding: 0; }
 .switch input:checked + span { background: var(--accent); }
 .switch input:checked + span::after { transform: translateX(20px); }
 .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
-.plug .grow { flex: 1; min-width: 0; } .setPanel .card.plug h3 { margin: 0; font-size: 16px; border: 0; padding: 0; } .plug .ic svg { width: 24px; height: 24px; } .plug h3 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.plug .grow { flex: 1; min-width: 0; }
+#notices { position: fixed; right: 18px; bottom: 18px; z-index: 50; display: flex; flex-direction: column; gap: 8px; width: 320px; max-width: calc(100vw - 36px); }
+.notice { position: relative; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; padding: 10px 30px 10px 12px; box-shadow: 0 8px 28px #0003; cursor: pointer; animation: noticeIn .2s ease-out; font-size: 13.5px; }
+.notice b { display: block; margin-bottom: 2px; }
+.notice .x { position: absolute; top: 4px; right: 6px; border: 0; background: none; color: var(--muted); font-size: 17px; cursor: pointer; padding: 2px 4px; }
+@keyframes noticeIn { from { transform: translateY(12px); opacity: 0; } } .setPanel .card.plug h3 { margin: 0; font-size: 16px; border: 0; padding: 0; } .plug .ic svg { width: 24px; height: 24px; } .plug h3 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
 .plug .desc { margin: 4px 0 8px; } .plug .meta { font-size: 12.5px; color: var(--muted); }
 .plug .st { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--code); color: var(--muted); margin-left: 8px; vertical-align: 2px; }
 .plug .st.running { background: color-mix(in srgb, #1f9d55 15%, transparent); color: #1f9d55; } .plug .st.stopped { background: color-mix(in srgb, #d33 14%, transparent); color: #d33; }
@@ -4496,11 +4501,14 @@ async function loadPlugins() {
 }
 // a tab for each running plugin with a page
 let pluginList = [];
+const pluginTitle = (name) => name.charAt(0).toUpperCase() + name.slice(1);
+let pluginBadges = {};
 function renderPluginTabs(list) {
   pluginList = list;
+  list.forEach((p) => { if (!(p.name in pluginBadges)) pluginBadges[p.name] = p.badge || 0; });
   const cur = document.querySelector("nav button[data-tab=plugin].active");
   $("pluginTabs").innerHTML = list.filter((p) => p.page && p.active).map((p) =>
-    "<button data-tab='plugin' data-plugin='" + esc(p.name) + "'>" + esc(p.name.charAt(0).toUpperCase() + p.name.slice(1)) + "</button>").join("");
+    "<button data-tab='plugin' data-plugin='" + esc(p.name) + "'>" + esc(pluginTitle(p.name)) + pluginBadgeHtml(p.name) + "</button>").join("");
   $("pluginTabs").querySelectorAll("button").forEach((b) => {
     if (cur && cur.dataset.plugin === b.dataset.plugin) b.classList.add("active");
     b.onclick = () => openPluginTab(b.dataset.plugin);
@@ -4514,6 +4522,43 @@ function openPluginTab(name) {
   if ($("pluginFrame").getAttribute("src") !== src) $("pluginFrame").setAttribute("src", src);
 }
 api("/rustyshare/plugins").then((r) => { if (r && r.retval) renderPluginTabs(r.plugins); }).catch(() => {});
+function pluginBadgeHtml(name) {
+  const n = pluginBadges[name] || 0;
+  return n ? "<span class='badge'>" + (n > 99 ? "99+" : n) + "</span>" : "";
+}
+// popups and tab numbers that plugins send (`notify`, `badge`)
+let noticeAfter = null;
+async function pollPluginNotices() {
+  const r = await api("/rustyshare/pluginNotices", { after: noticeAfter || 0 }).catch(() => null);
+  if (!r || !r.retval) return;
+  pluginBadges = r.badges || {};
+  document.querySelectorAll("#pluginTabs button").forEach((b) => {
+    b.querySelector(".badge")?.remove();
+    b.insertAdjacentHTML("beforeend", pluginBadgeHtml(b.dataset.plugin));
+  });
+  const first = noticeAfter === null;
+  noticeAfter = r.last;
+  if (first) return; // not the old ones again after a reload
+  for (const n of r.notices) {
+    const open = document.querySelector("nav button[data-plugin='" + CSS.escape(n.plugin) + "'].active");
+    if (!(open && document.visibilityState === "visible")) showNotice(n);
+  }
+}
+function showNotice(n) {
+  let box = $("notices");
+  if (!box) { box = document.createElement("div"); box.id = "notices"; document.body.appendChild(box); }
+  const el = document.createElement("div");
+  el.className = "notice";
+  el.innerHTML = "<button class='x' title='Close'>×</button><b>" + esc(n.title || pluginTitle(n.plugin)) + "</b><div>" + esc(n.text) + "</div>";
+  el.onclick = (e) => {
+    el.remove();
+    if (!e.target.classList.contains("x") && pluginList.some((p) => p.name === n.plugin && p.page && p.active)) openPluginTab(n.plugin);
+  };
+  box.appendChild(el);
+  while (box.children.length > 4) box.firstChild.remove();
+  setTimeout(() => el.remove(), 12000);
+}
+setTimeout(() => { pollPluginNotices(); setInterval(pollPluginNotices, 3000); }, 1500);
 // --- IP filter (p3BanList) ------------------------------------------------------
 const IPF_REASON = { 1: "manual", 2: "DHT", 3: "automatic /24" };
 const IPF_ORIGIN = { 1: "you", 2: "a friend", 3: "friend of friend" };

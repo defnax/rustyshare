@@ -141,6 +141,7 @@ pub async fn run_actix(data_core: Arc<DataCore>) {
                     .service(plugins::enable)
                     .service(plugins::call)
                     .service(plugins::events)
+                    .service(plugins::notices)
                     .service(plugins::page),
             )
             // // debug
