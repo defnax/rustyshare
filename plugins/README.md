@@ -100,4 +100,4 @@ and can use rustyshare's whole web API (`/rsPeers/…`, `/rsIdentity/…`, …).
 Examples, in Python without extra modules:
 
 - `ping/`: packets between friends.
-- `retrochess/`: chess against RetroShare's RetroChess plugin, over GXS tunnels.
+- `chess/`: chess with RetroShare's RetroChess plugin, over GXS tunnels.
